@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 12:30 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 12:28 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |

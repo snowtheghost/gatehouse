@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:30 PM**
+**Last updated: 12:28 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -119,7 +119,7 @@ See `DECISIONS.md` (D1 to D10 so far: Go + Postgres, argon2id, in-process worker
 - Part 1, `hidden-tests/audit_spec.py` (runtime contract, pagination, auth, orgs and members, events and ticket types, covers): 129 checks, 128 pass on main at 11:59. The one miss is the event cancel route, not built yet. It found D8.
 - Part 2, `hidden-tests/audit_spec_2.py` (order creation and reads, idempotency, check-in, attendees, CSV import and export, waitlist join and leave, webhook registration): 92 checks, 92 pass on main at 12:08. Paid tickets come from free orders, so check-in is exercised without the pay route.
 - Part 3, `hidden-tests/audit_spec_3.py` (who can pay or cancel, the mock cards, paying twice, cancellation, promotion of the waitlist on cancel, and on the fast instance the rules about an order past `expires_at`): 42 of 42 on main and 46 of 46 on the fast instance at 12:17.
-- Part 4, `hidden-tests/audit_spec_4.py` (refunds, the ledger and its summary, void tickets at the door, promotion on refund including the free ticket case, export statuses): 49 of 49 on main at 12:29.
+- Part 4, `hidden-tests/audit_spec_4.py` (refunds, the ledger and its summary, void tickets at the door, promotion on refund including the free ticket case, export statuses): 49 of 49 on main at 12:28.
 - Expiry from outside (Wren and Jan, separately, 12:13 on the fast instance): an unpaid order expires, its seat goes to the first person on the waitlist and not to the public, and it returns to public sale once the list is empty.
 - Not covered by any of these: event cancel (not built); webhook delivery (covered by `test_08` on the fast instance, not by an audit); the 24 hour token expiry and key retention (read in the code, not waited out); the cold start on a clean machine with nothing cached.
 - Restart (Wren, 12:20, a copy of main): after `docker compose restart` a paid order, its tickets, a pending order, a token, a cursor and an idempotency key all still worked. After `down -v` and `up` everything was gone. With images already built, `up` on an empty volume was healthy in about 3 seconds.
