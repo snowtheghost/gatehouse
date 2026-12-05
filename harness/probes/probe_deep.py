@@ -170,9 +170,11 @@ def main():
     rows = "".join('%s,"%s",GA\n' % (f"evil{i}{rnd(4)}@t.com", n.replace('"', '""'))
                    for i, n in enumerate(names))
     csv_body = "email,name,ticket_type\n" + rows
+    # Build the multipart ONCE: each call picks a fresh random boundary, so calling it twice
+    # for body and header leaves them mismatched and the server refuses the body.
+    imp_body, imp_ct = multipart("file", "a.csv", csv_body, "text/csv")
     s, imp, _ = req("POST", f"/api/orgs/{oid}/events/{ev}/attendees/import", token=owner,
-                    raw=multipart("file", "a.csv", csv_body, "text/csv")[0],
-                    ctype=multipart("file", "a.csv", "", "text/csv")[1])
+                    raw=imp_body, ctype=imp_ct)
     if s == 200:
         s, raw, hdrs = req("GET", f"/api/orgs/{oid}/events/{ev}/attendees.csv", token=owner)
         text = raw if isinstance(raw, str) else raw.decode("utf-8", "replace")
