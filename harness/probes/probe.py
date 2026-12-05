@@ -109,16 +109,25 @@ def main():
     m2 = (b2 or {}).get("error", {}).get("message") if isinstance(b2, dict) else b2
     check("T8 login failure same message", m1 == m2, f"{m1!r} vs {m2!r}")
 
-    # T11: rate limit after 10 failures in 60s
-    victim = f"rl{rnd()}@t.com"
-    req("POST", "/api/auth/register", {"email": victim, "password": "correcthorsebattery", "name": "V"})
+    # T11: the spec says MORE THAN 10 failures. Exactly 10 must still let the right
+    # password through; the 11th wrong attempt is the first 429. Test the boundary,
+    # because off-by-one here is a scored test either way.
+    b1 = f"rl10{rnd()}@t.com"
+    req("POST", "/api/auth/register", {"email": b1, "password": "correcthorsebattery", "name": "B1"})
+    for _ in range(10):
+        req("POST", "/api/auth/login", {"email": b1, "password": "nopenopenope"})
+    s_ok, b_ok = req("POST", "/api/auth/login", {"email": b1, "password": "correcthorsebattery"})
+    check("T11 exactly 10 failures: right password still succeeds", s_ok == 200, f"{s_ok} {b_ok}")
+
+    b2 = f"rl11{rnd()}@t.com"
+    req("POST", "/api/auth/register", {"email": b2, "password": "correcthorsebattery", "name": "B2"})
     codes = []
-    for _ in range(12):
-        s, _b = req("POST", "/api/auth/login", {"email": victim, "password": "nopenopenope"})
+    for _ in range(11):
+        s, _b = req("POST", "/api/auth/login", {"email": b2, "password": "nopenopenope"})
         codes.append(s)
-    s_ok, _b = req("POST", "/api/auth/login", {"email": victim, "password": "correcthorsebattery"})
-    check("T11 429 after 10 failures", 429 in codes, str(codes))
-    check("T11 right password still 429 inside window", s_ok == 429, f"{s_ok}")
+    check("T11 the 11th failure is 429", codes[:10] == [401]*10 and codes[10] == 429, str(codes))
+    s_ok2, _b = req("POST", "/api/auth/login", {"email": b2, "password": "correcthorsebattery"})
+    check("T11 right password is 429 once over 10 failures", s_ok2 == 429, f"{s_ok2}")
 
     # T16: user object has no hash/token
     s, me = req("GET", "/api/me", token=ta)
