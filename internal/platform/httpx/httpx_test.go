@@ -1,10 +1,15 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -205,9 +210,13 @@ func TestPagination(t *testing.T) {
 	if _, p3 := getPage(t, h, "?limit=99999999999999999999999"); len(p3.Items) != 100 {
 		t.Fatalf("huge limit: len=%d", len(p3.Items))
 	}
+	// the old, readable format: base64url(seq || 16-byte MAC)
+	oldFormat := base64.RawURLEncoding.EncodeToString(append(binary.BigEndian.AppendUint64(nil, 5), make([]byte, 16)...))
 	for _, q := range []string{"?limit=0", "?limit=-1", "?limit=abc", "?limit=", "?cursor=abc", "?cursor=", "?cursor=%zz",
 		"?cursor=" + NewCursors([]byte("other")).Sign("/list", 5),
-		"?cursor=" + NewCursors([]byte("test-secret")).Sign("/other-list", 5)} {
+		"?cursor=" + NewCursors([]byte("test-secret")).Sign("/other-list", 5),
+		"?cursor=" + oldFormat,
+		"?cursor=" + *p.NextCursor + "A"} {
 		if st, _ := getPage(t, Wrap(h), q); st != 400 {
 			t.Errorf("%s: got %d, want 400", q, st)
 		}
@@ -217,5 +226,50 @@ func TestPagination(t *testing.T) {
 	listRoute(newPipeline(), nil).ServeHTTP(w, httptest.NewRequest("GET", "/list", nil))
 	if !strings.Contains(w.Body.String(), `"items":[]`) || !strings.Contains(w.Body.String(), `"next_cursor":null`) {
 		t.Fatalf("empty page body %s", w.Body.String())
+	}
+}
+
+// A cursor must not reveal the internal row number behind it (T6): the seq never appears
+// in it, the same seq gives a new cursor each time, any changed byte is refused, it stays
+// URL-safe, and it still opens after a restart (same secret, new Cursors).
+func TestCursorHidesSeq(t *testing.T) {
+	cs := NewCursors([]byte("test-secret"))
+	const seq int64 = 0x0102030405060708
+	be := binary.BigEndian.AppendUint64(nil, uint64(seq))
+	le := binary.LittleEndian.AppendUint64(nil, uint64(seq))
+	urlSafe := regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	seen := map[string]bool{}
+	for range 100 {
+		c := cs.Sign("/list", seq)
+		raw, err := base64.RawURLEncoding.DecodeString(c)
+		if err != nil {
+			t.Fatalf("cursor %q is not base64url: %v", c, err)
+		}
+		if bytes.Contains(raw, be) || bytes.Contains(raw, le) || strings.Contains(c, strconv.FormatInt(seq, 10)) {
+			t.Fatalf("cursor %s carries its seq in the clear", c)
+		}
+		if !urlSafe.MatchString(c) {
+			t.Fatalf("cursor %q is not URL-safe", c)
+		}
+		if seen[c] {
+			t.Fatalf("same cursor issued twice for one seq: %s", c)
+		}
+		seen[c] = true
+		if got, err := cs.Verify("/list", c); err != nil || got != seq {
+			t.Fatalf("Verify = %d, %v; want %d", got, err, seq)
+		}
+	}
+
+	c := cs.Sign("/list", 7)
+	raw, _ := base64.RawURLEncoding.DecodeString(c)
+	for i := range raw {
+		bad := bytes.Clone(raw)
+		bad[i] ^= 1
+		if _, err := cs.Verify("/list", base64.RawURLEncoding.EncodeToString(bad)); err == nil {
+			t.Fatalf("cursor with byte %d changed was accepted", i)
+		}
+	}
+	if got, err := NewCursors([]byte("test-secret")).Verify("/list", c); err != nil || got != 7 {
+		t.Fatalf("after restart: Verify = %d, %v; want 7", got, err)
 	}
 }
