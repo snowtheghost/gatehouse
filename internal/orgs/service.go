@@ -92,19 +92,20 @@ func (s *Service) Member(ctx context.Context, orgID, userID string) (Member, err
 
 func errNotMember() error { return apperr.NotFoundf("member") }
 
-// AddMember adds the user with this email. 400 on a bad role or email, 404 when no user
-// has the email, 409 already_member whatever their role.
+// AddMember adds the user with this email, checking in the spec's order (D8): 400 on an
+// email that cannot name a user, 404 when no user has it, then 400 on a bad role, then
+// 409 already_member whatever their role.
 func (s *Service) AddMember(ctx context.Context, orgID, email, role string) (Member, error) {
-	r, err := ParseRole(role)
-	if err != nil {
-		return Member{}, err
-	}
 	if !identity.ValidEmail(email) {
 		return Member{}, apperr.Invalid("email must be a valid email address")
 	}
 	var m Member
-	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		u, err := s.users.UserByEmail(ctx, tx, email)
+		if err != nil {
+			return err
+		}
+		r, err := ParseRole(role)
 		if err != nil {
 			return err
 		}
@@ -118,7 +119,9 @@ func (s *Service) AddMember(ctx context.Context, orgID, email, role string) (Mem
 	return m, err
 }
 
-// ChangeRole sets a member's role. 400 on a bad role, 404 if not a member, 409 last_owner.
+// ChangeRole sets a member's role. The route's loader has already answered 404 for a
+// non-member (D8: 404 before 400), so here: 400 on a bad role, 404 if they left
+// meanwhile, 409 last_owner.
 func (s *Service) ChangeRole(ctx context.Context, orgID, userID, role string) (Member, error) {
 	r, err := ParseRole(role)
 	if err != nil {
