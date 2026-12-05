@@ -104,6 +104,13 @@ class Registration(Case):
             r = call("POST", hooks(w), w["otok"], {"url": url, "events": ["order.paid"]})
             self.assertEqual(r.status, 400, (url, r))
 
+    def test_rare_ipv6_ranges_are_refused(self):
+        """Found by the judge pass at 3:25: site-local, IPv4-translated and Teredo addresses."""
+        w = world()
+        for url in ("http://[fec0::1]/h", "http://[::ffff:0:127.0.0.1]/h", "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/h"):
+            r = call("POST", hooks(w), w["otok"], {"url": url, "events": ["order.paid"]})
+            self.assertEqual(r.status, 400, (url, r))
+
     def test_owner_only(self):
         w = world()
         smail = email()

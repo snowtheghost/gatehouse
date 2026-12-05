@@ -143,6 +143,18 @@ class CsvImport(Case):
 
 
 class CsvExport(Case):
+    def test_a_formula_behind_leading_whitespace_is_still_made_safe(self):
+        """Found by the judge pass at 3:25: a cell that starts with a space and then '=' slipped past the guard."""
+        w = world(quantity=10, price_cents=0, name=' =HYPERLINK("http://evil.example/","x")')
+        _, atok = register("\t =1+1")
+        buy(atok, w, 1)
+        r = call("GET", ev(w, "/attendees.csv"), w["otok"])
+        self.assertEqual(r.status, 200, r)
+        rows = list(csv.reader(io.StringIO(r.raw.decode("utf-8"))))
+        self.assertEqual(len(rows), 2)
+        for cell in rows[1]:
+            self.assertFalse(cell.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"), "formula cell: %r" % cell)
+
     def test_export_columns_statuses_and_formula_safety(self):
         w = world(quantity=10)
         evil = '=HYPERLINK("http://evil","x")'
