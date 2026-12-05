@@ -532,3 +532,41 @@ func TestTransferRaceTransfer(t *testing.T) {
 		}
 	}
 }
+
+// Wren, 2:15 PM: a transfer to an email with an account (matched without case, as
+// holder_email is) gives the ticket that account's name; to an email with no account, the
+// name is blank. The buyer's own name ("Test") never stays on a ticket they gave away.
+func TestTransferTakesTheRecipientsName(t *testing.T) {
+	base := baseURL(t)
+	w := tfWorld(t, base)
+	_, _, buyer := newUser(t, base)
+	_, _, ts := rfBuy(t, w, buyer, 2)
+
+	local, _, _ := strings.Cut(uniqEmail(), "@")
+	name := "Holder " + local[4:]
+	registered := strings.ToUpper(local[:4]) + local[4:] + "@Example.COM"
+	r := do(t, "POST", base+"/api/auth/register", "", map[string]string{"email": registered, "password": password, "name": name})
+	if r.Status != 201 {
+		t.Fatalf("register: %d %s", r.Status, r.Body)
+	}
+	recipient := r.json(t)["token"].(string)
+	sent := strings.ToLower(registered)
+	nobody := uniqEmail()
+
+	if got := tfTransferOK(t, base, buyer, ts[0].ID, sent); got["holder_name"] != name {
+		t.Fatalf("transfer to an account: holder_name %v, want %q", got["holder_name"], name)
+	}
+	if tk := tfTicket(t, base, recipient, ts[0].ID); tk["holder_name"] != name || tk["holder_email"] != sent {
+		t.Fatalf("new holder's view: %v", tk)
+	}
+	if got := tfTransferOK(t, base, buyer, ts[1].ID, nobody); got["holder_name"] != "" {
+		t.Fatalf("transfer to no account: holder_name %v, want blank", got["holder_name"])
+	}
+	list := items(t, do(t, "GET", base+"/api/orgs/"+w.orgID+"/events/"+w.eventID+"/attendees", w.owner, nil))
+	if a := tfByID(list, ts[0].ID); a["holder_name"] != name || a["holder_email"] != sent {
+		t.Fatalf("attendee list, account: %v", a)
+	}
+	if a := tfByID(list, ts[1].ID); a["holder_name"] != "" || a["holder_email"] != nobody {
+		t.Fatalf("attendee list, no account: %v", a)
+	}
+}
