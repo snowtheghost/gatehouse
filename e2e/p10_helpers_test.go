@@ -3,8 +3,9 @@ package e2e
 // Helpers for piece 10 (CSV import and export). Every name starts with p10 so they never
 // clash with other pieces' helpers in this package.
 //
-// Events and ticket types have no routes on main yet, so these tests seed them with SQL;
-// users, orgs and members go through the API. The psql command comes from GATEHOUSE_PSQL
+// Users, orgs, members, events and ticket types go through the API. What has no route on
+// main yet (cancelling an event, held units, ticket statuses) is seeded with SQL, and
+// some checks read the database (counters, ledger, orders). The psql command comes from GATEHOUSE_PSQL
 // (split on spaces; it must read SQL on stdin), or `docker compose exec -T db psql` when
 // docker is installed (CI). Without either, the tests that seed skip.
 
@@ -13,12 +14,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -43,10 +44,19 @@ func p10PSQLCmd(t *testing.T) []string {
 	return nil
 }
 
-// p10SQL runs sql and returns psql's unaligned, tuples-only output.
-func p10SQL(t *testing.T, sql string) string {
+// p10SQL runs sql with psql variables: vars are name, value pairs that sql reads as
+// :'name', which psql quotes as a literal, so no value is spliced into the SQL text.
+// Values must be plain ids or numbers (they also pass through the remote shell when
+// GATEHOUSE_PSQL is an ssh command).
+func p10SQL(t *testing.T, sql string, vars ...string) string {
 	t.Helper()
 	args := append(p10PSQLCmd(t), "-v", "ON_ERROR_STOP=1", "-qAt")
+	for i := 0; i+1 < len(vars); i += 2 {
+		if !p10PlainValue.MatchString(vars[i+1]) {
+			t.Fatalf("psql variable %s=%q is not a plain id or number", vars[i], vars[i+1])
+		}
+		args = append(args, "-v", vars[i]+"="+vars[i+1])
+	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdin = strings.NewReader(sql)
 	var stderr bytes.Buffer
@@ -58,7 +68,7 @@ func p10SQL(t *testing.T, sql string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func p10Lit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+var p10PlainValue = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 func p10Rand() string {
 	b := make([]byte, 10)
@@ -104,36 +114,59 @@ func p10NewWorld(t *testing.T, base string, quantity int) p10World {
 	t.Helper()
 	_, _, tok := newUser(t, base)
 	org := createOrg(t, base, tok)
-	r := p10Rand()
-	w := p10World{base: base, tok: tok, orgID: org["id"].(string), eventID: "evt_p10" + r, ttID: "tt_p10" + r}
-	p10SQL(t, fmt.Sprintf(`
-INSERT INTO events (id, org_id, title, timezone, starts_at, ends_at, starts_at_local, ends_at_local, status)
-  VALUES ('%[2]s', '%[1]s', 'P10 Event', 'UTC', '2030-01-01T10:00Z', '2030-01-01T12:00Z',
-          '2030-01-01T10:00', '2030-01-01T12:00', 'published');
-INSERT INTO ticket_types (id, event_id, name, price_cents, quantity) VALUES ('%[3]s', '%[2]s', 'General', 2500, %[4]d);`,
-		w.orgID, w.eventID, w.ttID, quantity))
+	w := p10World{base: base, tok: tok, orgID: org["id"].(string)}
+	w.eventID = p10CreateEvent(t, w)
+	w.ttID = p10CreateTicketType(t, w, w.eventID, "General", 2500, quantity)
+	p10Publish(t, w, w.eventID)
 	return w
 }
 
-// p10AddTicketType adds a ticket type to the world's event and returns its id.
-func p10AddTicketType(t *testing.T, w p10World, name string, quantity int) string {
+func p10CreateEvent(t *testing.T, w p10World) string {
 	t.Helper()
-	id := "tt_p10" + p10Rand()
-	p10SQL(t, fmt.Sprintf(`INSERT INTO ticket_types (id, event_id, name, price_cents, quantity) VALUES ('%s', '%s', %s, 0, %d);`,
-		id, w.eventID, p10Lit(name), quantity))
-	return id
+	r := do(t, "POST", w.base+"/api/orgs/"+w.orgID+"/events", w.tok, map[string]string{"title": "P10 Event",
+		"description": "CSV", "timezone": "UTC", "starts_at_local": "2030-01-01T10:00", "ends_at_local": "2030-01-01T12:00"})
+	if r.Status != 201 {
+		t.Fatalf("create event: %d %s", r.Status, r.Body)
+	}
+	return r.json(t)["event"].(map[string]any)["id"].(string)
 }
 
-// p10AddEvent adds another event with one ticket type named General to the world's org.
+func p10CreateTicketType(t *testing.T, w p10World, eventID, name string, price, quantity int) string {
+	t.Helper()
+	r := do(t, "POST", w.base+"/api/orgs/"+w.orgID+"/events/"+eventID+"/ticket-types", w.tok,
+		map[string]any{"name": name, "price_cents": price, "quantity": quantity})
+	if r.Status != 201 {
+		t.Fatalf("create ticket type: %d %s", r.Status, r.Body)
+	}
+	return r.json(t)["ticket_type"].(map[string]any)["id"].(string)
+}
+
+func p10Publish(t *testing.T, w p10World, eventID string) {
+	t.Helper()
+	if r := do(t, "POST", w.base+"/api/orgs/"+w.orgID+"/events/"+eventID+"/publish", w.tok, nil); r.Status != 200 {
+		t.Fatalf("publish: %d %s", r.Status, r.Body)
+	}
+}
+
+// p10AddTicketType adds a free ticket type to the world's event and returns its id.
+func p10AddTicketType(t *testing.T, w p10World, name string, quantity int) string {
+	t.Helper()
+	return p10CreateTicketType(t, w, w.eventID, name, 0, quantity)
+}
+
+// p10AddEvent adds another event with one free ticket type named General to the world's
+// org, in status draft, published or cancelled. Cancelling goes through SQL: the cancel
+// route is piece 8's.
 func p10AddEvent(t *testing.T, w p10World, status string) (string, string) {
 	t.Helper()
-	r := p10Rand()
-	ev, tt := "evt_p10"+r, "tt_p10"+r
-	p10SQL(t, fmt.Sprintf(`
-INSERT INTO events (id, org_id, title, timezone, starts_at, ends_at, starts_at_local, ends_at_local, status)
-  VALUES ('%s', '%s', 'P10 Other', 'UTC', '2030-01-01T10:00Z', '2030-01-01T12:00Z', '2030-01-01T10:00', '2030-01-01T12:00', '%s');
-INSERT INTO ticket_types (id, event_id, name, price_cents, quantity) VALUES ('%s', '%s', 'General', 0, 100);`,
-		ev, w.orgID, status, tt, ev))
+	ev := p10CreateEvent(t, w)
+	tt := p10CreateTicketType(t, w, ev, "General", 0, 100)
+	switch status {
+	case "published":
+		p10Publish(t, w, ev)
+	case "cancelled":
+		p10SQL(t, `UPDATE events SET status = 'cancelled' WHERE id = :'ev';`, "ev", ev)
+	}
 	return ev, tt
 }
 
@@ -201,6 +234,6 @@ func p10Import(t *testing.T, w p10World, content string) p10ImportResult {
 // p10Counts returns the event's ticket count and the world ticket type's sold and held counters.
 func p10Counts(t *testing.T, w p10World) string {
 	t.Helper()
-	return p10SQL(t, fmt.Sprintf(`SELECT (SELECT count(*) FROM tickets WHERE event_id = '%s') || ' ' || sold || ' ' || held
-		FROM ticket_types WHERE id = '%s';`, w.eventID, w.ttID))
+	return p10SQL(t, `SELECT (SELECT count(*) FROM tickets WHERE event_id = :'ev') || ' ' || sold || ' ' || held
+		FROM ticket_types WHERE id = :'tt';`, "ev", w.eventID, "tt", w.ttID)
 }

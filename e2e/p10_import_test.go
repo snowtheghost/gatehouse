@@ -41,20 +41,20 @@ func TestP10ImportValidAndInvalidRows(t *testing.T) {
 	if fmt.Sprint(rows) != "[2 3 5 6 7 9 10]" {
 		t.Fatalf("error rows %v, want [2 3 5 6 7 9 10] in row order", rows)
 	}
-	got := p10SQL(t, fmt.Sprintf(`SELECT string_agg(holder_email || '|' || holder_name, ';' ORDER BY seq) FROM tickets
-		WHERE event_id = '%s' AND org_id = '%s' AND ticket_type_id = '%s' AND order_id IS NULL AND price_cents = 0
-		  AND status = 'valid' AND checked_in_at IS NULL;`, w.eventID, w.orgID, w.ttID))
+	got := p10SQL(t, `SELECT string_agg(holder_email || '|' || holder_name, ';' ORDER BY seq) FROM tickets
+		WHERE event_id = :'ev' AND org_id = :'org' AND ticket_type_id = :'tt' AND order_id IS NULL AND price_cents = 0
+		  AND status = 'valid' AND checked_in_at IS NULL;`, "ev", w.eventID, "org", w.orgID, "tt", w.ttID)
 	if got != `a@example.com|Ann;c@example.com|Cy;g@example.com|Gil "G", Jr.` {
 		t.Fatalf("tickets %q", got)
 	}
-	codes := p10SQL(t, fmt.Sprintf(`SELECT count(DISTINCT code) || ' ' || min(length(code)) FROM tickets WHERE event_id = '%s';`, w.eventID))
+	codes := p10SQL(t, `SELECT count(DISTINCT code) || ' ' || min(length(code)) FROM tickets WHERE event_id = :'ev';`, "ev", w.eventID)
 	if codes != "3 26" {
 		t.Fatalf("codes: %q, want 3 distinct 26-character codes", codes)
 	}
 	if c := p10Counts(t, w); c != "3 3 0" {
 		t.Fatalf("tickets sold held = %q, want 3 3 0 (remaining 2)", c)
 	}
-	none := p10SQL(t, fmt.Sprintf(`SELECT (SELECT count(*) FROM ledger WHERE org_id = '%[1]s') + (SELECT count(*) FROM orders WHERE org_id = '%[1]s');`, w.orgID))
+	none := p10SQL(t, `SELECT (SELECT count(*) FROM ledger WHERE org_id = :'org') + (SELECT count(*) FROM orders WHERE org_id = :'org');`, "org", w.orgID)
 	if none != "0" {
 		t.Fatalf("an import wrote %s ledger entries or orders", none)
 	}
@@ -84,14 +84,14 @@ func TestP10ImportOverRemainingCreatesNothing(t *testing.T) {
 		if c := p10Counts(t, w); c != "0 0 0" {
 			t.Fatalf("General: tickets sold held = %q after a refused import", c)
 		}
-		if s := p10SQL(t, "SELECT sold FROM ticket_types WHERE id = '"+vip+"';"); s != "0" {
+		if s := p10SQL(t, `SELECT sold FROM ticket_types WHERE id = :'tt';`, "tt", vip); s != "0" {
 			t.Fatalf("VIP sold %s", s)
 		}
 	})
 
 	t.Run("held units count against remaining", func(t *testing.T) {
 		w := p10NewWorld(t, base, 3)
-		p10SQL(t, "UPDATE ticket_types SET held = 2 WHERE id = '"+w.ttID+"';")
+		p10SQL(t, `UPDATE ticket_types SET held = 2 WHERE id = :'tt';`, "tt", w.ttID)
 		expectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(p10Header+"p1@example.com,P,General\np2@example.com,P,General\n")), 409, "sold_out")
 		if res := p10Import(t, w, p10Header+"p1@example.com,P,General\n"); res.Imported != 1 {
 			t.Fatalf("imported %d", res.Imported)
@@ -234,7 +234,7 @@ func TestP10ImportHeaderVariants(t *testing.T) {
 	if res.Imported != 3 || len(res.Errors) != 2 || res.Errors[0].Row != 3 || res.Errors[1].Row != 4 {
 		t.Fatalf("got %+v, want 3 imported and rows 3 (wrong case) and 4 (NUL) refused", res)
 	}
-	got := p10SQL(t, fmt.Sprintf(`SELECT string_agg(holder_email || '|' || holder_name, ';' ORDER BY seq) FROM tickets WHERE event_id = '%s';`, w.eventID))
+	got := p10SQL(t, `SELECT string_agg(holder_email || '|' || holder_name, ';' ORDER BY seq) FROM tickets WHERE event_id = :'ev';`, "ev", w.eventID)
 	if got != "a@example.com|Ann;b@example.com|Bob;e@example.com|Ünïcødé 名前" {
 		t.Fatalf("tickets %q", got)
 	}
@@ -296,14 +296,14 @@ func TestP10ImportEventState(t *testing.T) {
 	expectErr(t, p10Upload(t, url(cancelled), w.tok, ok), 409, "event_cancelled")
 	expectErr(t, p10Upload(t, url(cancelled), w.tok, []byte(p10Header)), 409, "event_cancelled")
 	expectErr(t, p10Upload(t, url(cancelled), w.tok, []byte("wrong\n")), 400, "validation_error") // 400 before 409
-	if n := p10SQL(t, "SELECT count(*) FROM tickets WHERE event_id = '"+cancelled+"';"); n != "0" {
+	if n := p10SQL(t, `SELECT count(*) FROM tickets WHERE event_id = :'ev';`, "ev", cancelled); n != "0" {
 		t.Fatalf("cancelled event got %s tickets", n)
 	}
 
 	if r := p10Upload(t, url(draft), w.tok, ok); r.Status != 200 {
 		t.Fatalf("draft import: %d %s", r.Status, r.Body)
 	}
-	if n := p10SQL(t, "SELECT sold FROM ticket_types WHERE id = '"+draftTT+"';"); n != "1" {
+	if n := p10SQL(t, `SELECT sold FROM ticket_types WHERE id = :'tt';`, "tt", draftTT); n != "1" {
 		t.Fatalf("draft ticket type sold %s", n)
 	}
 }

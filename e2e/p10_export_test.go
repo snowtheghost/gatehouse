@@ -25,14 +25,14 @@ func TestP10ExportColumnsStatusesAndFormulaSafety(t *testing.T) {
 	// Names with a leading tab or CR can't come through the import (cells are trimmed), so
 	// seed them; plus a checked-in, a void and a bought ticket, and a ticket of another event.
 	other, otherTT := p10AddEvent(t, w, "published")
-	p10SQL(t, fmt.Sprintf(`
+	p10SQL(t, `
 INSERT INTO tickets (id, code, org_id, event_id, ticket_type_id, holder_email, holder_name, price_cents)
-VALUES ('tkt_p10tab%[4]s', 'TABCODE%[4]s', '%[1]s', '%[2]s', '%[3]s', 'tab@example.com', E'\tTab', 0),
-       ('tkt_p10cr%[4]s', 'CRCODE%[4]s', '%[1]s', '%[2]s', '%[3]s', 'cr@example.com', E'\rCR', 0),
-       ('tkt_p10oth%[4]s', 'OTHERCODE%[4]s', '%[1]s', '%[5]s', '%[6]s', 'other@example.com', 'Other Event', 0);
-UPDATE tickets SET status = 'checked_in', checked_in_at = '2030-01-01T10:05:06.789Z' WHERE event_id = '%[2]s' AND holder_email = 'plain@example.com';
-UPDATE tickets SET status = 'void', voided_at = now() WHERE event_id = '%[2]s' AND holder_email = 'm@example.com';`,
-		w.orgID, w.eventID, w.ttID, p10Rand(), other, otherTT))
+VALUES ('tkt_p10tab' || :'r', 'TABCODE' || :'r', :'org', :'ev', :'tt', 'tab@example.com', E'\tTab', 0),
+       ('tkt_p10cr' || :'r', 'CRCODE' || :'r', :'org', :'ev', :'tt', 'cr@example.com', E'\rCR', 0),
+       ('tkt_p10oth' || :'r', 'OTHERCODE' || :'r', :'org', :'other', :'othertt', 'other@example.com', 'Other Event', 0);
+UPDATE tickets SET status = 'checked_in', checked_in_at = '2030-01-01T10:05:06.789Z' WHERE event_id = :'ev' AND holder_email = 'plain@example.com';
+UPDATE tickets SET status = 'void', voided_at = now() WHERE event_id = :'ev' AND holder_email = 'm@example.com';`,
+		"org", w.orgID, "ev", w.eventID, "tt", w.ttID, "r", p10Rand(), "other", other, "othertt", otherTT)
 
 	r := p10Do(t, "GET", w.exportURL(), w.tok, "", nil)
 	if r.Status != 200 {
@@ -51,7 +51,7 @@ UPDATE tickets SET status = 'void', voided_at = now() WHERE event_id = '%[2]s' A
 	if fmt.Sprint(recs[0]) != "[ticket_id email name ticket_type status checked_in_at]" {
 		t.Fatalf("header %q", recs[0])
 	}
-	ids := p10SQL(t, fmt.Sprintf(`SELECT string_agg(id, ',' ORDER BY seq) FROM tickets WHERE event_id = '%s';`, w.eventID))
+	ids := p10SQL(t, `SELECT string_agg(id, ',' ORDER BY seq) FROM tickets WHERE event_id = :'ev';`, "ev", w.eventID)
 	var gotIDs []string
 	for _, rec := range recs[1:] {
 		gotIDs = append(gotIDs, rec[0])
@@ -94,7 +94,7 @@ UPDATE tickets SET status = 'void', voided_at = now() WHERE event_id = '%[2]s' A
 	if len(recs) != 1+len(want) {
 		t.Fatalf("%d rows, want %d (only this event's tickets)", len(recs)-1, len(want))
 	}
-	codes := p10SQL(t, "SELECT string_agg(code, ' ') FROM tickets WHERE event_id = '"+w.eventID+"';")
+	codes := p10SQL(t, `SELECT string_agg(code, ' ') FROM tickets WHERE event_id = :'ev';`, "ev", w.eventID)
 	for _, code := range strings.Fields(codes) {
 		if strings.Contains(string(r.Body), code) {
 			t.Fatalf("export leaks ticket code %s", code)
