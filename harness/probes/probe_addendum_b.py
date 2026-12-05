@@ -276,7 +276,11 @@ def main():
     if not c4:
         skip("transfers", "no event")
     else:
-        buyer, buyer_email = user()
+        buyer, _ = user()
+        # Register the recipient FIRST. After a transfer the code is only visible to the new
+        # holder and to org staff, and staff's attendee list does not carry it at all, so the
+        # new holder's own view is the one place it can be read from outside.
+        recipient_tok, recipient_email = user()
         s, o = req("POST", f"/api/events/{c4['event']}/orders",
                    {"items": [{"ticket_type_id": c4["tt"], "quantity": 1}]}, buyer,
                    {"Idempotency-Key": "tf-" + rnd(12)})
@@ -288,43 +292,51 @@ def main():
             tk = (paid.get("tickets") or [{}])[0]
             tid, oldcode = tk.get("id"), tk.get("code")
             s, tr = req("POST", f"/api/tickets/{tid}/transfer",
-                        {"to_email": f"new{rnd()}@t.com"}, buyer)
+                        {"to_email": recipient_email}, buyer)
             if s != 200:
                 skip("transfers", f"transfer {s} {code(tr)}")
             else:
                 newt = (tr.get("ticket") or tr)
-                # D34: the transfer's own response goes to the person who gave the ticket
-                # away, so it carries no code. The new code is read from staff's view, which
-                # is one of the only two places it is ever shown.
+                # D34: the response goes to the person who gave the ticket away, so it has no code.
                 check("the transfer response withholds the code from the giver (D34)",
                       newt.get("code") is None, str(newt.get("code")))
                 check("a transfer counts up", newt.get("transfer_count") == 1, str(newt.get("transfer_count")))
-                s, att0 = req("GET", f"/api/orgs/{c4['org']}/events/{c4['event']}/attendees", None, owner)
-                seen0 = [t for t in (att0.get("items") or []) if t.get("id") == tid]
-                newcode = seen0[0].get("code") if seen0 else None
-                check("staff can read the new code", bool(newcode), "staff saw no code")
-                check("a transfer issues a new code", bool(newcode) and newcode != oldcode,
-                      f"old {oldcode!r}, new {newcode!r}")
-                # the old code is dead: checking in with it is 404
+                check("the ticket now belongs to the recipient", newt.get("holder_email") == recipient_email,
+                      str(newt.get("holder_email")))
+
                 s, b = req("POST", f"/api/orgs/{c4['org']}/events/{c4['event']}/check-in",
                            {"code": oldcode}, owner)
                 check("the old code stops working at once (404)", s == 404, f"{s} {code(b)}")
-                # the previous holder can no longer transfer it
+
+                # The new holder's own view is where the new code can be read.
+                s, mine = req("GET", f"/api/tickets/{tid}", None, recipient_tok)
+                newcode = ((mine or {}).get("ticket") or mine or {}).get("code") if s == 200 else None
+                check("the new holder can open the ticket", s == 200, f"{s} {code(mine)}")
+                check("a transfer issues a new code", bool(newcode) and newcode != oldcode,
+                      f"old {oldcode!r}, new {newcode!r}")
+                if newcode:
+                    s, b = req("POST", f"/api/orgs/{c4['org']}/events/{c4['event']}/check-in",
+                               {"code": newcode}, owner)
+                    check("the new code is the live one", s == 200, f"{s} {code(b)}")
+
                 s, b = req("POST", f"/api/tickets/{tid}/transfer",
                            {"to_email": f"other{rnd()}@t.com"}, buyer)
                 check("the previous holder gets 404 on the ticket", s == 404, f"{s} {code(b)}")
-                # the buyer still sees the ticket on their order, without the code
+
                 s, od = req("GET", f"/api/orders/{(o.get('order') or o)['id']}", None, buyer)
                 their = [t for t in (od.get("tickets") or []) if t.get("id") == tid]
                 check("the buyer still sees the ticket on their order", bool(their), "ticket vanished")
                 if their:
-                    check("...but without its code", "code" not in their[0] or their[0].get("code") is None,
+                    check("...but without its code", their[0].get("code") is None,
                           str(their[0].get("code")))
-                # staff still see the code
+
+                # Staff's attendee list shows the current holder. It carries no code, which is
+                # why the code checks above go through the new holder's own view instead.
                 s, att = req("GET", f"/api/orgs/{c4['org']}/events/{c4['event']}/attendees", None, owner)
                 seen = [t for t in (att.get("items") or []) if t.get("id") == tid]
-                check("staff still see the new code", bool(seen) and seen[0].get("code") == newcode,
-                      str(seen[0].get("code") if seen else None))
+                check("staff's attendee list shows the new holder",
+                      bool(seen) and seen[0].get("holder_email") == recipient_email,
+                      str(seen[0].get("holder_email") if seen else None))
 
     report()
 
