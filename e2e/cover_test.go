@@ -27,13 +27,13 @@ var (
 	coverJPEG = append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, []byte("\x00\x10JFIF jpeg body\xff\xd9")...)
 )
 
-// coverSQL runs query against the app's database. It seeds orgs, memberships and events
-// directly until their routes exist. GATEHOUSE_PSQL is a shell command that reads SQL on
-// stdin (e.g. ssh to the docker host + docker exec psql); the default is the local compose db.
+// coverSQL runs query against the app's database. It seeds events directly until the
+// events routes exist (piece 3). GATEHOUSE_PSQL is a shell command that reads SQL on stdin
+// (e.g. ssh to the docker host + docker exec psql); the default is the local compose db.
 //
 // psql over docker exec takes no bind parameters, so $1..$n are replaced by args quoted as
-// literals. Safe: every arg must match [a-z0-9_-]+ (test-made ids, API-issued user ids,
-// constant statuses and roles) or the test fails before any SQL runs.
+// literals. Safe: every arg must match [a-z0-9_-]+ (test-made ids, API-issued org ids,
+// constant statuses) or the test fails before any SQL runs.
 func coverSQL(t *testing.T, query string, args ...string) {
 	t.Helper()
 	for i := len(args); i >= 1; i-- { // descending, so $1 never matches inside $10
@@ -45,7 +45,7 @@ func coverSQL(t *testing.T, query string, args ...string) {
 	cmd := os.Getenv("GATEHOUSE_PSQL")
 	if cmd == "" {
 		if _, err := exec.LookPath("docker"); err != nil {
-			t.Skip("GATEHOUSE_PSQL not set and no docker: cannot seed orgs and events")
+			t.Skip("GATEHOUSE_PSQL not set and no docker: cannot seed events")
 		}
 		cmd = "docker compose exec -T db psql -U gatehouse -d gatehouse -v ON_ERROR_STOP=1 -q"
 	}
@@ -58,27 +58,20 @@ func coverSQL(t *testing.T, query string, args ...string) {
 
 var coverSafeArg = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
-func coverID(prefix string) string {
-	b := make([]byte, 13)
-	_, _ = rand.Read(b)
-	return prefix + "_" + hex.EncodeToString(b)
-}
-
 type coverWorld struct {
 	base, org, event, owner string // owner is the owner's token
 }
 
-// coverSetup registers an owner and seeds an org they own with one event in status.
+// coverSetup registers an owner, creates their org through the API and seeds one event in status.
 func coverSetup(t *testing.T, base, status string) coverWorld {
 	t.Helper()
-	u, tok := register(t, base, uniqEmail())
-	w := coverWorld{base: base, org: coverID("org"), event: coverID("evt"), owner: tok}
-	coverSQL(t, `
-INSERT INTO orgs (id, name, slug) VALUES ($1, 'Cover test', replace($1, '_', '-'));
-INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'owner');
-INSERT INTO events (id, org_id, title, timezone, starts_at, ends_at, starts_at_local, ends_at_local, status)
-VALUES ($3, $1, 'Show', 'UTC', '2027-06-01T19:00Z', '2027-06-01T22:00Z', '2027-06-01T19:00', '2027-06-01T22:00', $4);`,
-		w.org, u["id"].(string), w.event, status)
+	_, _, tok := newUser(t, base)
+	b := make([]byte, 13)
+	_, _ = rand.Read(b)
+	w := coverWorld{base: base, org: createOrg(t, base, tok)["id"].(string), event: "evt_" + hex.EncodeToString(b), owner: tok}
+	coverSQL(t, `INSERT INTO events (id, org_id, title, timezone, starts_at, ends_at, starts_at_local, ends_at_local, status)
+VALUES ($1, $2, 'Show', 'UTC', '2027-06-01T19:00Z', '2027-06-01T22:00Z', '2027-06-01T19:00', '2027-06-01T22:00', $3);`,
+		w.event, w.org, status)
 	return w
 }
 
@@ -87,11 +80,11 @@ func (w coverWorld) setStatus(t *testing.T, status string) {
 	coverSQL(t, `UPDATE events SET status = $1 WHERE id = $2;`, status, w.event)
 }
 
-// addMember registers a user and adds them to w's org with role; returns their token.
-func (w coverWorld) addMember(t *testing.T, role string) string {
+// member registers a user and adds them to w's org with role; returns their token.
+func (w coverWorld) member(t *testing.T, role string) string {
 	t.Helper()
-	u, tok := register(t, w.base, uniqEmail())
-	coverSQL(t, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3);`, w.org, u["id"].(string), role)
+	_, email, tok := newUser(t, w.base)
+	addMember(t, w.base, w.owner, w.org, email, role)
 	return tok
 }
 
@@ -245,7 +238,7 @@ func TestCoverUploadAccessAndErrorOrder(t *testing.T) {
 	w := coverSetup(t, base, "published")
 	other := coverSetup(t, base, "published")
 	_, stranger := register(t, base, uniqEmail())
-	staff := w.addMember(t, "staff")
+	staff := w.member(t, "staff")
 	notMultipart := []byte(`{"file":"x"}`)
 
 	// 401 before anything.
