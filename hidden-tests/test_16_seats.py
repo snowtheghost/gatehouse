@@ -280,6 +280,22 @@ class SeatsElsewhere(Case):
         self.assertEqual((by_id[seated["id"]][4], by_id[standing["id"]][4]), ("B-2", ""))
         self.assertEqual(by_id[seated["id"]][3], "Stalls")
 
+    def test_a_transferred_ticket_keeps_its_seat(self):
+        w = hall(["A1", "B-2"])
+        from gh import email as _email
+        a_mail = _email()
+        _, a = register("Seat Buyer", mail=a_mail)
+        o, tickets = pay(a, sit(a, w, ["b-2"]).json["order"]["id"])
+        b_mail = _email()
+        _, b = register("Seat Taker", mail=b_mail)
+        j = self.ok(call("POST", "/api/tickets/%s/transfer" % tickets[0]["id"], a, {"to_email": b_mail}))
+        self.assertEqual((j["ticket"]["seat"], j["ticket"]["holder_email"]), ("B-2", b_mail))
+        mine = self.ok(call("GET", "/api/tickets/" + tickets[0]["id"], b))["ticket"]
+        self.assertEqual((mine["seat"], mine["transfer_count"]), ("B-2", 1))
+        self.assertEqual(statuses(w), {"A1": "available", "B-2": "sold"})
+        ci = self.ok(call("POST", "/api/orgs/%s/events/%s/check-in" % (w["org"]["id"], w["event"]["id"]), w["otok"], {"code": mine["code"]}))
+        self.assertEqual(ci["ticket"]["seat"], "B-2")
+
     def test_csv_import_refuses_rows_for_a_seated_type(self):
         w = hall(["A1", "A2"])
         make_tt(w["otok"], w["org"]["id"], w["event"]["id"], name="Standing")

@@ -302,6 +302,29 @@ class Using(Case):
         self.assertEqual(place(b, w, 1, promo_code="BACK").status, 201)   # and so can someone else
         self.assertEqual(redemptions(w, p), 1)
 
+    def test_event_cancel_releases_pending_redemptions_only(self):
+        w = shop()
+        p = make_promo(w, "CANCELLED")
+        _, a = register()
+        _, b = register()
+        self.assertEqual(place(a, w, 1, promo_code="CANCELLED").status, 201)   # pending when the event is cancelled
+        buy(b, w, 1, promo_code="CANCELLED")                                   # paid: refunded by the cancel, never released
+        self.assertEqual(redemptions(w, p), 2)
+        self.ok(call("POST", "/api/orgs/%s/events/%s/cancel" % (w["org"]["id"], w["event"]["id"]), w["otok"]))
+        self.assertEqual(redemptions(w, p), 1)
+
+    def test_waitlist_promotion_gets_no_discount(self):
+        w = shop(price=1000, quantity=1)
+        make_promo(w, "NOT-FOR-WAITLIST", discount_value=50)
+        _, holder = register()
+        _, a = register()
+        held = place(holder, w, 1, promo_code="NOT-FOR-WAITLIST").json["order"]
+        self.assertEqual(held["total_cents"], 500)
+        self.ok(call("POST", "/api/events/%s/ticket-types/%s/waitlist" % (w["event"]["id"], w["tt"]["id"]), a), 201)
+        self.ok(call("POST", "/api/orders/%s/cancel" % held["id"], holder))
+        mine = items_of(call("GET", "/api/me/orders", a))
+        self.assertEqual([(o["status"], o["discount_cents"], o["total_cents"]) for o in mine], [("pending", 0, 1000)])
+
     @unittest.skipUnless(HOLD <= 5, "needs the app started with ORDER_HOLD_SECONDS <= 5")
     def test_expiry_releases_the_redemption(self):
         w = shop()
