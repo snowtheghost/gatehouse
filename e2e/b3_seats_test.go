@@ -6,6 +6,7 @@ package e2e
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -668,4 +669,198 @@ func TestSeatEventCancel(t *testing.T) {
 		WHERE t.event_id = $1 AND (s.status <> 'available' OR s.order_id IS NOT NULL)`, w.eventID); out != "0" {
 		t.Fatalf("%s seats still taken after the event was cancelled", out)
 	}
+}
+
+// stItemSeats is each order item's seats, by ticket type id: its labels, or "<none>" when the
+// item has no seats key at all (an unseated line).
+func stItemSeats(t *testing.T, order map[string]any) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, x := range order["items"].([]any) {
+		it := x.(map[string]any)
+		seats, ok := it["seats"]
+		if !ok {
+			out[it["ticket_type_id"].(string)] = "<none>"
+			continue
+		}
+		out[it["ticket_type_id"].(string)] = fmt.Sprint(seats)
+	}
+	return out
+}
+
+// stExpectItemSeats checks an order's items: want maps ticket type id -> fmt of its seats.
+func stExpectItemSeats(t *testing.T, where string, order map[string]any, want map[string]string) {
+	t.Helper()
+	got := stItemSeats(t, order)
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("%s: item seats %v, want %v (order %v)", where, got, want, order)
+	}
+}
+
+// stListed finds order id in a list of orders.
+func stListed(t *testing.T, list []any, id string) map[string]any {
+	t.Helper()
+	for _, x := range list {
+		if o := x.(map[string]any); o["id"] == id {
+			return o
+		}
+	}
+	t.Fatalf("order %s not in %v", id, list)
+	return nil
+}
+
+// D37: "an order's item for a seated line carries its seats: the labels as created, in seat
+// map order, on every order view". Addendum B: "A freed seat goes to the first person in
+// line, as a pending order for that seat". An unseated line has no seats key. The item keeps
+// its seats after the order is cancelled or refunded.
+func TestSeatOrderItemNamesSeats(t *testing.T) {
+	base := baseURL(t)
+	w := stNewWorld(t, base, []string{"A1", "a2", "B-3", "C4"}, nil)
+	plain := ordNewTT(t, base, w.owner, w.orgID, w.eventID, nil)
+	_, _, buyer := newUser(t, base)
+	body := map[string]any{"items": []map[string]any{
+		{"ticket_type_id": w.ttID, "seats": []string{"b-3", "A2", "a1"}},
+		{"ticket_type_id": plain, "quantity": 2},
+	}}
+	o, _ := ordCreated(t, ordPost(t, base, buyer, w.eventID, ordKey(), body))
+	id := o["id"].(string)
+	want := map[string]string{w.ttID: "[A1 a2 B-3]", plain: "<none>"}
+	stExpectItemSeats(t, "create", o, want)
+	stExpectItemSeats(t, "GET /api/orders/{id}", ordGet(t, base, "/api/orders/"+id, buyer)["order"].(map[string]any), want)
+	stExpectItemSeats(t, "GET /api/orders/{id} as owner", ordGet(t, base, "/api/orders/"+id, w.owner)["order"].(map[string]any), want)
+	stExpectItemSeats(t, "/api/me/orders", stListed(t, ordGet(t, base, "/api/me/orders", buyer)["items"].([]any), id), want)
+	stExpectItemSeats(t, "org orders", stListed(t, ordGet(t, base, "/api/orgs/"+w.orgID+"/orders", w.owner)["items"].([]any), id), want)
+
+	// Cancelled: the seats go back on sale, and the order still names the ones it held.
+	r := do(t, "POST", base+"/api/orders/"+id+"/cancel", buyer, nil)
+	if r.Status != 200 {
+		t.Fatalf("cancel: %d %s", r.Status, r.Body)
+	}
+	stExpectItemSeats(t, "cancel", r.json(t)["order"].(map[string]any), want)
+	stExpectMap(t, w, map[string]string{"A1": "available", "a2": "available", "B-3": "available"})
+	stExpectItemSeats(t, "GET after cancel", ordGet(t, base, "/api/orders/"+id, buyer)["order"].(map[string]any), want)
+	stExpectItemSeats(t, "/me/orders after cancel", stListed(t, ordGet(t, base, "/api/me/orders", buyer)["items"].([]any), id), want)
+
+	// Paid, then refunded in full: pay, refund and GET all name the seats.
+	o2, _ := ordCreated(t, stOrder(t, w, buyer, "c4", "A2"))
+	id2 := o2["id"].(string)
+	want2 := map[string]string{w.ttID: "[a2 C4]"}
+	stExpectItemSeats(t, "create 2", o2, want2)
+	pr := do(t, "POST", base+"/api/orders/"+id2+"/pay", buyer, map[string]any{"card_number": rfCard})
+	if pr.Status != 200 {
+		t.Fatalf("pay: %d %s", pr.Status, pr.Body)
+	}
+	pv := pr.json(t)
+	stExpectItemSeats(t, "pay", pv["order"].(map[string]any), want2)
+	var tids []string
+	for _, x := range pv["tickets"].([]any) {
+		tids = append(tids, x.(map[string]any)["id"].(string))
+	}
+	rr, err := rfRefund(base, w.owner, w.orgID, id2, ordKey(), tids)
+	if err != nil || rr.Status != 201 {
+		t.Fatalf("refund: %v %d %s", err, rr.Status, rr.Body)
+	}
+	stExpectItemSeats(t, "refund", rr.json(t)["order"].(map[string]any), want2)
+	g := ordGet(t, base, "/api/orders/"+id2, buyer)["order"].(map[string]any)
+	if g["status"] != "refunded" {
+		t.Fatalf("order after full refund: %v", g)
+	}
+	stExpectItemSeats(t, "GET after refund", g, want2)
+	stExpectMap(t, w, map[string]string{"a2": "available", "C4": "available"})
+
+	// A free seated order (paid at create) names its seats too.
+	fw := stNewWorld(t, base, []string{"Z9", "z1"}, map[string]any{"price_cents": 0})
+	fo, _ := ordCreated(t, stOrder(t, fw, buyer, "Z1", "z9"))
+	if fo["status"] != "paid" {
+		t.Fatalf("free order %v", fo)
+	}
+	stExpectItemSeats(t, "free create", fo, map[string]string{fw.ttID: "[Z9 z1]"})
+}
+
+// D37 after expiry: the expired order still names the seats it held. Needs a short
+// ORDER_HOLD_SECONDS.
+func TestSeatOrderItemAfterExpiry(t *testing.T) {
+	base := baseURL(t)
+	hold := ordHoldSeconds()
+	if hold > 10 {
+		t.Skip("needs a short ORDER_HOLD_SECONDS")
+	}
+	w := stNewWorld(t, base, []string{"m2", "M1"}, nil)
+	_, _, buyer := newUser(t, base)
+	o, _ := ordCreated(t, stOrder(t, w, buyer, "M1", "M2"))
+	id := o["id"].(string)
+	want := map[string]string{w.ttID: "[m2 M1]"}
+	deadline := time.Now().Add(time.Duration(hold+15) * time.Second)
+	for {
+		g := ordGet(t, base, "/api/orders/"+id, buyer)["order"].(map[string]any)
+		if g["status"] == "expired" {
+			stExpectItemSeats(t, "GET after expiry", g, want)
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("order never expired: %v", g)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	stExpectMap(t, w, map[string]string{"M1": "available", "m2": "available"})
+	stExpectItemSeats(t, "/me/orders after expiry", stListed(t, ordGet(t, base, "/api/me/orders", buyer)["items"].([]any), id), want)
+}
+
+// D37 for a waitlist promotion: "A freed seat goes to the first person in line, as a pending
+// order for that seat." That pending order has no tickets, so its item names the seat, on
+// every view and in the waitlist.promoted webhook.
+func TestSeatPromotedOrderNamesSeat(t *testing.T) {
+	base := baseURL(t)
+	w := stNewWorld(t, base, []string{"p1", "P2"}, nil)
+	r := do(t, "POST", base+"/api/orgs/"+w.orgID+"/webhooks", w.owner,
+		map[string]any{"url": "https://example.com/hook", "events": []string{"waitlist.promoted"}})
+	if r.Status != 201 {
+		t.Fatalf("register waitlist.promoted: %d %s", r.Status, r.Body)
+	}
+	_, _, b1 := newUser(t, base)
+	_, _, waiter := newUser(t, base)
+	o, _ := ordCreated(t, stOrder(t, w, b1, "P1", "p2"))
+	tickets := stPay(t, base, b1, o["id"].(string))
+	if r := do(t, "POST", base+wlPath(w.eventID, w.ttID, ""), waiter, nil); r.Status != 201 {
+		t.Fatalf("join waitlist: %d %s", r.Status, r.Body)
+	}
+	var p2 string
+	for _, x := range tickets {
+		if m := x.(map[string]any); m["seat"] == "P2" {
+			p2 = m["id"].(string)
+		}
+	}
+	if r, err := rfRefund(base, w.owner, w.orgID, o["id"].(string), ordKey(), []string{p2}); err != nil || r.Status != 201 {
+		t.Fatalf("refund: %v %d %s", err, r.Status, r.Body)
+	}
+	want := map[string]string{w.ttID: "[P2]"}
+	mine := ordGet(t, base, "/api/me/orders", waiter)["items"].([]any)
+	if len(mine) != 1 || mine[0].(map[string]any)["status"] != "pending" {
+		t.Fatalf("waiter orders %v", mine)
+	}
+	po := mine[0].(map[string]any)
+	stExpectItemSeats(t, "promoted, /me/orders", po, want)
+	v := ordGet(t, base, "/api/orders/"+po["id"].(string), waiter)
+	if len(v["tickets"].([]any)) != 0 {
+		t.Fatalf("a pending order has no tickets: %v", v)
+	}
+	stExpectItemSeats(t, "promoted, GET /api/orders/{id}", v["order"].(map[string]any), want)
+	// The refunded order still names both seats it bought.
+	stExpectItemSeats(t, "partly refunded", ordGet(t, base, "/api/orders/"+o["id"].(string), b1)["order"].(map[string]any),
+		map[string]string{w.ttID: "[p1 P2]"})
+
+	out := ckQuery(t, `SELECT convert_from(payload, 'UTF8') FROM webhook_events WHERE org_id = $1 AND type = 'waitlist.promoted'`, w.orgID)
+	lines := strings.Split(out, "\n")
+	if out == "" || len(lines) != 1 {
+		t.Fatalf("want exactly one waitlist.promoted outbox row, got %q", out)
+	}
+	var p struct {
+		Data struct {
+			Order map[string]any `json:"order"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &p); err != nil || p.Data.Order["id"] != po["id"] {
+		t.Fatalf("payload %s: %v", lines[0], err)
+	}
+	stExpectItemSeats(t, "waitlist.promoted webhook", p.Data.Order, want)
 }
