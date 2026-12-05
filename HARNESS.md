@@ -27,7 +27,7 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 7a. **The spec is audited rule by rule.** As pieces land, Wren walks the spec in its own order against the running app, one line per rule (`hidden-tests/audit_spec*.py`, five parts, 352 checks). Where the spec is silent or two of its rules pull apart, the call goes into `DECISIONS.md` with the spec's words quoted.
 8. **Attack the deploy.** Airy and Jan run their probes against the running app the moment each piece is live, and Jan reads the code as it is pushed, before its PR opens. The rule is that a finding arrives as a branch with the fix and a test that failed before it. In practice most of what they raised today was settled in the room in a minute or two, often by the person who raised it taking it back after a second look, and the fixes that were needed came as PRs (Jan's four, and the builder's own follow-ups). When a probe turned out to be wrong and the code right, the probe was corrected in a PR that says so. Airy's attacks on the running app found nothing wrong in it today: the faults that were found came from reading the spec against the code and the tests. A security pass that finds nothing is a result, and it is recorded as one.
 9. **One live state file.** `LIVE.md` holds the goal, the clock, who is on what, the pieces and their state. Wren is its only writer, and checks on every Airy and every open PR at least every 15 minutes.
-10. **When the spec changes,** everyone finishes the PR in hand and stops. Wren turns the addendum into checklist rows, hidden tests and named pieces, and work resumes.
+10. **When the spec changes,** everyone finishes the PR in hand and stops. Wren turns the addendum into checklist rows, hidden tests and named pieces, and work resumes. It happened twice today. Addendum A (teams) reached us at 1:00 PM: its checklist rows and calls were on main at 1:03, its 34 tests at 1:07, and all three pieces were merged and green on main at 1:42. Addendum B (promo codes, fees and tax, seats, transfers) reached us at 1:45 PM: Wren's calls were in the room at 1:48, four agents started on one shared brief at 1:54, the 66 tests were on main at 2:00, and the last of the four pieces merged at 2:29. Each time the tests were written from the addendum's text before any of its code existed.
 
 ## Where the harness files live
 
@@ -37,6 +37,7 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 | `LIVE.md` | The live state of the build | During the event |
 | `.github/pull_request_template.md` | What every PR must say: the spec line, how to check it, who wrote it | Before the event |
 | `docs/SPEC.md` | The spec as released | Event |
+| `docs/ADDENDUM-A.md`, `docs/ADDENDUM-B.md` | The two addenda as released, at 1:00 PM and 1:45 PM | Event |
 | `docs/SPEC-CHECKLIST.md` | Every rule mapped to its piece and its test | Event |
 | `docs/THREATS.md` | The numbered threat list with the PRs where each item was checked | Event |
 | `docs/HOST-BRIEFING.md` | Transcript of the host's spoken briefing | Event |
