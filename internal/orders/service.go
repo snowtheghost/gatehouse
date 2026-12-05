@@ -292,11 +292,7 @@ func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 		if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, it.Quantity, 0); err != nil {
 			return View{}, err
 		}
-		codes, tids := make([]string, it.Quantity), make([]string, it.Quantity)
-		for i := range codes {
-			codes[i], tids[i] = ids.TicketCode(), ids.New(ids.Ticket)
-		}
-		issued, err := s.store.IssueTickets(ctx, tx, o, it, codes, tids)
+		issued, err := s.issue(ctx, tx, o, it)
 		if err != nil {
 			return View{}, err
 		}
@@ -308,6 +304,59 @@ func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 		}
 	}
 	return View{Order: o, Tickets: tickets}, nil
+}
+
+// issue issues one ticket per unit of a paid order line to the buyer, status valid, each
+// with a code of 128 random bits (T17).
+func (s *Service) issue(ctx context.Context, tx db.Q, o Order, it Item) ([]Ticket, error) {
+	codes, tids := make([]string, it.Quantity), make([]string, it.Quantity)
+	for i := range codes {
+		codes[i], tids[i] = ids.TicketCode(), ids.New(ids.Ticket)
+	}
+	return s.store.IssueTickets(ctx, tx, o, it, codes, tids)
+}
+
+// MarkPaid moves buyerID's order from pending to paid inside tx, keeping only the card's
+// last four digits: 409 invalid_order_state unless it is pending and its hold has not
+// ended ("even if the order still shows pending a moment later"). The conditional UPDATE
+// lets exactly one of any number of concurrent pays through (T20). Fulfil comes next.
+func (s *Service) MarkPaid(ctx context.Context, tx db.Q, buyerID, orderID, cardLast4 string) (Order, error) {
+	o, err := s.store.MarkPaid(ctx, tx, buyerID, orderID, cardLast4)
+	return s.claimed(ctx, tx, o, err)
+}
+
+// MarkCancelled is the same for cancel: pending to cancelled, once. ReleaseHeld comes next.
+func (s *Service) MarkCancelled(ctx context.Context, tx db.Q, buyerID, orderID string) (Order, error) {
+	o, err := s.store.MarkCancelled(ctx, tx, buyerID, orderID)
+	return s.claimed(ctx, tx, o, err)
+}
+
+func (s *Service) claimed(ctx context.Context, q db.Q, o Order, err error) (Order, error) {
+	if errors.Is(err, errNoRows) {
+		return o, apperr.New(apperr.InvalidOrderState, "the order is not pending, or its hold has ended")
+	}
+	return s.withItems(ctx, q, o, err)
+}
+
+// Fulfil issues the tickets of an order MarkPaid just moved to paid in tx (so it runs at
+// most once per order): under the ticket type locks (order row first, then ticket types),
+// each line's held units move to sold and one ticket per unit is issued to the buyer.
+func (s *Service) Fulfil(ctx context.Context, tx db.Q, o Order) ([]Ticket, error) {
+	if _, err := s.lockTicketTypes(ctx, tx, o.EventID, linesOf(o.Items)); err != nil {
+		return nil, err
+	}
+	tickets := []Ticket{}
+	for _, it := range o.Items {
+		if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, it.Quantity, -it.Quantity); err != nil {
+			return nil, err
+		}
+		issued, err := s.issue(ctx, tx, o, it)
+		if err != nil {
+			return nil, err
+		}
+		tickets = append(tickets, issued...)
+	}
+	return tickets, nil
 }
 
 // ReleaseHeld gives back the units a pending order holds, inside tx, through Release

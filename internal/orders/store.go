@@ -24,6 +24,11 @@ type Store interface {
 	// LockPublishedEvent returns the event if it is published, holding its row FOR SHARE
 	// until tx ends; errNoRows otherwise.
 	LockPublishedEvent(ctx context.Context, q db.Q, eventID string) (EventRef, error)
+	// MarkPaid and MarkCancelled move buyerID's order from pending to paid (keeping the
+	// card's last four digits) or cancelled, only while its hold lasts, and return it;
+	// errNoRows when it is not pending or its expires_at has passed.
+	MarkPaid(ctx context.Context, q db.Q, buyerID, orderID, cardLast4 string) (Order, error)
+	MarkCancelled(ctx context.Context, q db.Q, buyerID, orderID string) (Order, error)
 	// ClaimExpired moves one pending order past its expires_at to expired (skipping orders
 	// another transaction holds) and returns it; errNoRows when there is none.
 	ClaimExpired(ctx context.Context, q db.Q) (Order, error)

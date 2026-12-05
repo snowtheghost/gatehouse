@@ -79,6 +79,7 @@ func run() error {
 	mediaSvc := media.NewService(pool, media.PG{}, eventsSvc)
 	checkinSvc := checkin.NewService(pool, checkin.PG{}, eventsSvc, webhooksSvc)
 	attendeesSvc := attendees.NewService(pool, attendees.PG{}, eventsSvc)
+	paymentsSvc := payments.NewService(pool, payments.PG{}, ordersSvc, webhooksSvc)
 	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc)
 
 	// Routes.
@@ -89,7 +90,7 @@ func run() error {
 	orgs.Register(mux, p, orgsSvc)
 	events.Register(mux, p, eventsSvc)
 	orders.Register(mux, p, ordersSvc)
-	payments.Register(mux, p)
+	payments.Register(mux, p, paymentsSvc)
 	waitlist.Register(mux, p, waitlistSvc)
 	checkin.Register(mux, p, checkinSvc)
 	attendees.Register(mux, p, attendeesSvc)
