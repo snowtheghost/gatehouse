@@ -152,3 +152,24 @@ func TestNewOrderPricesAndHolds(t *testing.T) {
 		t.Fatalf("free: %+v", free)
 	}
 }
+
+// Only the transaction that creates a pending hold may commit without waiting for disk
+// (Wren 12:23). A free order is paid at once with tickets, so it always waits, and so does
+// every order in any other status.
+func TestMayCommitAsyncOnlyForPendingHolds(t *testing.T) {
+	tts := map[string]events.TicketType{"tt_paid": {PriceCents: 500}, "tt_free": {PriceCents: 0}}
+	now := time.Now()
+	hold := NewOrder("ord_a", "org_a", "evt_a", "usr_a", []Line{{"tt_paid", 2}}, tts, now, time.Minute)
+	if hold.Status != Pending || !MayCommitAsync(hold) {
+		t.Fatalf("pending hold: status %s, async %v", hold.Status, MayCommitAsync(hold))
+	}
+	free := NewOrder("ord_b", "org_a", "evt_a", "usr_a", []Line{{"tt_free", 2}}, tts, now, time.Minute)
+	if free.Status != Paid || MayCommitAsync(free) {
+		t.Fatalf("free order: status %s, async %v", free.Status, MayCommitAsync(free))
+	}
+	for _, s := range []string{Paid, Cancelled, Expired, PartiallyRefunded, Refunded} {
+		if MayCommitAsync(Order{Status: s}) {
+			t.Fatalf("%s must commit synchronously", s)
+		}
+	}
+}

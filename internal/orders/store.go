@@ -21,6 +21,10 @@ type Store interface {
 	// IssueTickets issues n tickets for one order line, held by the buyer (email and name).
 	IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids []string) ([]Ticket, error)
 
+	// CommitAsync lets tx's commit return before its WAL reaches disk (SET LOCAL: this
+	// transaction only). Create calls it only for a pending hold (MayCommitAsync).
+	CommitAsync(ctx context.Context, q db.Q) error
+
 	// LockPublishedEvent returns the event if it is published, holding its row FOR SHARE
 	// until tx ends; errNoRows otherwise.
 	LockPublishedEvent(ctx context.Context, q db.Q, eventID string) (EventRef, error)

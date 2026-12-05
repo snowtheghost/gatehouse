@@ -219,6 +219,14 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 		if body, err = json.Marshal(v); err != nil {
 			return err
 		}
+		if MayCommitAsync(o) {
+			// Safe: only a pending hold (no money, no tickets) skips the disk wait. A crash loses it whole,
+			// with its held units and its key (one transaction), and any later synchronous commit, such as
+			// this order's pay, flushes the WAL up to and including it first.
+			if err := s.store.CommitAsync(ctx, tx); err != nil {
+				return err
+			}
+		}
 		status = 201 // the only response ever stored: a failed request rolls back and keeps its key unused
 		return idem.Save(ctx, tx, buyerID, idemScope, key, status, body)
 	})
