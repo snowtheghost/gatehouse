@@ -259,16 +259,12 @@ func TestCoverUploadAccessAndErrorOrder(t *testing.T) {
 	expectErr(t, coverRawPut(t, w.path(), w.owner, mct, body), 400, "validation_error")
 	expectErr(t, coverRawPut(t, w.path(), w.owner, mct, body[:len(body)/2]), 400, "validation_error")
 
-	// Any other body is the file itself, judged by its bytes alone.
-	expectErr(t, coverRawPut(t, w.path(), w.owner, "application/json", notMultipart), 400, "unsupported_media_type")
-	expectErr(t, coverRawPut(t, w.path(), w.owner, "", nil), 400, "unsupported_media_type")
-	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/png", []byte("GIF89a")), 400, "unsupported_media_type")
-	if r := coverRawPut(t, w.path(), w.owner, "application/octet-stream", coverPNG); r.Status != 200 {
-		t.Fatalf("raw PNG body: %d %s", r.Status, r.Body)
-	}
-	coverExpect(t, w, "image/png", coverPNG)
-	big := append(bytes.Clone(coverPNG), make([]byte, coverMax)...)
-	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/png", big), 413, "payload_too_large")
+	// D7: any body that is not multipart/form-data is 400 validation_error, whatever its bytes.
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "application/json", notMultipart), 400, "validation_error")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "", nil), 400, "validation_error")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/png", []byte("GIF89a")), 400, "validation_error")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "application/octet-stream", coverPNG), 400, "validation_error")
+	expectErr(t, coverGet(t, w), 404, "not_found") // nothing was stored
 
 	// Staff may upload.
 	if r := coverPut(t, w.path(), staff, "c.jpg", "image/jpeg", coverJPEG); r.Status != 200 {
@@ -277,11 +273,34 @@ func TestCoverUploadAccessAndErrorOrder(t *testing.T) {
 	coverExpect(t, w, "image/jpeg", coverJPEG)
 }
 
+// D7: the spec defines the body as multipart/form-data with a `file` field. A raw file body
+// (any Content-Type) or a multipart body without `file` is 400 validation_error and stores nothing.
+func TestCoverBodyMustBeMultipartWithAFileField(t *testing.T) {
+	base := baseURL(t)
+	w := coverSetup(t, base, "published")
+	for _, ctype := range []string{"image/png", "image/jpeg", "application/octet-stream", ""} {
+		t.Run("raw png as "+ctype, func(t *testing.T) {
+			expectErr(t, coverRawPut(t, w.path(), w.owner, ctype, coverPNG), 400, "validation_error")
+		})
+	}
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/jpeg", coverJPEG), 400, "validation_error")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "application/json", []byte(`{"file":"x"}`)), 400, "validation_error")
+	body, mct := coverMultipart("picture", "c.png", "image/png", coverPNG)
+	expectErr(t, coverRawPut(t, w.path(), w.owner, mct, body), 400, "validation_error")
+	expectErr(t, coverGet(t, w), 404, "not_found") // nothing was stored
+
+	if r := coverPut(t, w.path(), w.owner, "c.png", "image/png", coverPNG); r.Status != 200 {
+		t.Fatalf("multipart PNG: %d %s", r.Status, r.Body)
+	}
+	coverExpect(t, w, "image/png", coverPNG)
+}
+
 func TestCoverUploadOnCancelledEventIs409(t *testing.T) {
 	base := baseURL(t)
 	w := coverSetup(t, base, "cancelled")
 	expectErr(t, coverPut(t, w.path(), w.owner, "c.png", "image/png", coverPNG), 409, "event_cancelled")
 	expectErr(t, coverPut(t, w.path(), w.owner, "c.gif", "image/gif", []byte("GIF89a")), 400, "unsupported_media_type")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/png", coverPNG), 400, "validation_error")
 	_, stranger := register(t, base, uniqEmail())
 	expectErr(t, coverPut(t, w.path(), stranger, "c.png", "image/png", coverPNG), 404, "not_found")
 }
