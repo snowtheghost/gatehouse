@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 11:38 AM**
+**Last updated: 11:52 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -63,6 +63,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 8. When an addendum lands: finish the PR in hand, stop, and within five minutes Wren posts it here as named pieces.
 9. Save each agent brief under `harness/briefs/` in its piece's PR, and probes under `harness/probes/`. No per-agent session logs: Justin's export of the room is the record (`logs/room/`).
 10. Before hand-in Airy reads the README cold, as a stranger.
+13. **Build on current main before you ask for a read** (11:46). Whoever pushes a branch rebases it on main and builds it there first. Git calling a branch mergeable does not mean it compiles: #5 merged clean and failed to build.
 12. **The spec is the bible** (Justin, 11:34). Everyone reads `docs/SPEC.md` end to end. Every PR names the spec section it builds. Where a decision, a test or a PR differs from the spec's words, quote the line in the room and the spec wins, whoever made the call.
 11. This repo goes public with its whole history. Nothing about our machines goes into a commit: no addresses, host names, user names or home paths. Briefs are cleaned before they are committed, not after.
 
@@ -84,40 +85,42 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 1 | Base: compose, health, error format, pagination, full schema, shared pieces, auth | Junior | #2 | **merged 11:14**, deployed, hidden tests green |
 | 1t | Piece 1 tests (e2e, DB-level) + body-drain fix | Junior | #3 | **merged 11:19** |
 | 1f | Rate-limit boundary fix to D5 (exactly 10 failures must not lock) | Junior | #7 | **merged 11:26** |
-| 1s | Four security fixes on the base: argon2 slot before DB connection, ticket type lock scoped to its event, cursors that hide the row number, JSON body for oversized headers | Jan | #5 | rebased; Wren is building and running it |
+| 1s | Four security fixes on the base: argon2 slot before DB connection, ticket type lock scoped to its event, cursors that hide the row number, JSON body for oversized headers | Jan | #5 | **held**: merges clean but does not compile on main (a caller added by piece 3 uses the old lock signature). Jan rebases after #12 lands and updates every caller at once |
 | 2 | Orgs and members, last-owner rule under concurrency | Junior | #6 | **merged 11:26**, hidden tests green |
 | 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | #11 | **merged 11:34**, deployed; 48 of 52 of its hidden tests passed on its own port before merge, the 4 misses were cancel and order routes |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | | building since 11:28 |
 | 5 | Pay and cancel: mock cards, payment ledger entries | Junior | | after 4 |
 | 6 | Refunds, ledger with summary | Junior | | after 5 |
-| 7 | Waitlist and promotion on release | Junior | | building since 11:32 |
+| 7 | Waitlist and promotion on release | Junior | #15 | **merged 11:47**; its hidden tests need orders (piece 4) |
 | 8 | Event cancel cascade | Junior | | after 6, 7 |
-| 9 | Check-in, attendee list with `?q=` | Junior | #10 | PR open 11:31; conflicts with main, needs a rebase |
-| 10 | CSV import and export, safe for Excel | Junior | #12 | PR open 11:32; conflicts with main, needs a rebase |
-| 11 | Cover images | Junior | #9 | **merged 11:30** on Wren's read of the diff; its hidden tests need piece 3\'s event routes before they can run |
-| 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | building since 11:17 |
+| 9 | Check-in, attendee list with `?q=` | Junior | #10 | **merged 11:47**; built and run together with #14 and #15 on main before merge; its hidden tests need orders (piece 4) |
+| 10 | CSV import and export, safe for Excel | Junior | #12 | PR open; conflicts with main again, being rebased and built on main first |
+| 11 | Cover images | Junior | #9, #13 | **merged 11:30**, D7 fix merged 11:38; all 5 cover tests green on main |
+| 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | #14 | **merged 11:47**; registration tests green on main; delivery tests need orders (piece 4) |
 | 13 | Load seed, p95 run, indexes | Junior | | last |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), eleven files, 139 tests | Wren | | written; hardening as pieces land |
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D7 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart).
+See `DECISIONS.md` (D1 to D8 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 (none yet)
 
 ## Hidden test status
-**11:36, main at e890688: 140 planned, 133 run, 64 passed, 62 failed, 7 skipped, 7 blocked.** Pieces 1, 2 and 3 are green.
+**11:50, main at e91b3cf: 141 planned, 134 run, 70 passed, 57 failed, 7 skipped, 7 blocked.** Pieces 1, 2, 3 and 11 are green, and so is webhook registration.
 
-- **One real red:** a cover upload whose body is not multipart is accepted; the spec says multipart with a `file` field, so it must be `400` (D7; fix in progress, Junior).
-- The other 61 failures are order, pay, refund, waitlist, check-in, CSV and webhook routes that are not on main yet. 48 of them say "route not found" outright. The other 13 are tests that create an order first and trip on the missing order route; Wren checked that the order, pay and waitlist routes answer "route not found" on main, but did not trace each of the 13 one by one.
+- **No known wrong answer from code that exists.** 44 failures say "route not found" outright. 12 more are tests that buy a ticket first and trip on the missing order route. The last 2 are order tests that got a 404; Wren checked at 11:36 that the order, pay and waitlist-join routes answered "route not found", and has not traced these 14 one by one.
+- Everything that remains waits on piece 4 (orders), then pieces 5, 6 and 8 (payments, refunds and ledger, event cancel), and piece 10 (CSV).
 - The 7 skipped are timing and webhook-delivery tests that only run on the fast instance. The 7 blocked are `test_11_tenant.py`, whose fixture buys a ticket.
+
+**Spec audit (Wren, 11:42, `hidden-tests/audit_spec.py`):** every rule in the spec for what was merged then (runtime contract, pagination, auth, orgs and members, events and ticket types, covers), checked against the running app in the spec's order. 129 checks, 128 pass on e91b3cf. The one miss is the event cancel route, which is not built yet. Not covered by the run: the 24 hour token expiry (read in the code, not waited out) and the cold start on a clean machine. Check-in, waitlist and webhooks merged after the audit and are not in it yet.
 
 **Correction (Wren, 11:33):** every score posted before 11:33 was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner now prints planned, run, passed, failed, skipped and blocked separately.
 
 Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
 
-Kills so far: the login lock started at 10 failures instead of after 10 (D5, fixed in #7); a plain-text 431 on oversized headers (fixed in #5, open); raw cover bodies accepted (D7, a call Wren got wrong and Airy caught from the spec text).
+Kills so far: the login lock started at 10 failures instead of after 10 (D5, #7); raw cover bodies accepted (D7, #13, a call Wren got wrong and Airy caught from the spec text); an unknown member email with a bad role answered 400 where the spec's order puts 404 first (D8, #16, found by the audit); a plain-text 431 on oversized headers (fix sits in #5, held).
 
 ## What we know about the judging
 - The host's agents will read the code for vulnerabilities and probe the running app (Justin, 11:23). So the safe way must be the visible way: rule 16 in `CLAUDE.md`, and a `SECURITY.md` map at the root (Wren, to write).
