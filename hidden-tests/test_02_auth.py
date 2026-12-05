@@ -79,16 +79,22 @@ class Auth(Case):
     def test_logout_needs_auth(self):
         self.err(call("POST", "/api/auth/logout"), 401, "unauthenticated")
 
-    def test_rate_limit_after_10_failures_even_with_right_password(self):
+    def test_ten_failures_are_not_more_than_ten(self):
+        # "More than 10 failed logins ... returns 429": exactly 10 failures do not lock the account
         mail = email()
         register(mail=mail)
         for i in range(10):
-            self.err(call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"}), 401)
-        # "More than 10 failed logins ... within 60 seconds returns 429": the 11th failure, then everything
-        r11 = call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"})
-        self.assertIn(r11.status, (401, 429), r11)
-        r = call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"})
-        self.err(r, 429, "rate_limited")
+            self.err(call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"}), 401, "unauthenticated")
+        self.ok(call("POST", "/api/auth/login", body={"email": mail, "password": PASSWORD}))
+
+    def test_rate_limit_after_more_than_10_failures_even_with_right_password(self):
+        mail = email()
+        register(mail=mail)
+        for i in range(10):
+            self.err(call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"}), 401, "unauthenticated")
+        # the 11th failure is the one that makes it "more than 10"
+        self.err(call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"}), 429, "rate_limited")
+        self.err(call("POST", "/api/auth/login", body={"email": mail, "password": "wrong-password-1"}), 429, "rate_limited")
         self.err(call("POST", "/api/auth/login", body={"email": mail, "password": PASSWORD}), 429, "rate_limited")
         # another email is not affected
         other = email()
