@@ -244,24 +244,22 @@ func (s *Service) ticketTypes(ctx context.Context, tx db.Q, eventID string, line
 	return out, nil
 }
 
-// lockTicketTypes locks the lines' ticket types (ascending id, the platform lock) and
-// returns those of eventID by id, with fresh counters: another event's ticket type is
-// left out, so nothing ever touches its counters (T2, T20). Every lock in this package
-// goes through here.
+// lockTicketTypes locks the lines' ticket types of eventID (ascending id, the platform
+// lock) and returns them by id, with fresh counters. The lock is scoped to the event in
+// its SQL: another event's ticket type is never locked or returned, so nothing ever
+// touches its counters (T2, T20). Every lock in this package goes through here.
 func (s *Service) lockTicketTypes(ctx context.Context, tx db.Q, eventID string, lines []Line) (map[string]events.TicketType, error) {
 	ttIDs := make([]string, len(lines))
 	for i, l := range lines {
 		ttIDs[i] = l.TicketTypeID
 	}
-	locked, err := s.events.LockTicketTypes(ctx, tx, ttIDs)
+	locked, err := s.events.LockTicketTypes(ctx, tx, eventID, ttIDs)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]events.TicketType, len(locked))
 	for _, tt := range locked {
-		if tt.EventID == eventID {
-			out[tt.ID] = tt
-		}
+		out[tt.ID] = tt
 	}
 	return out, nil
 }
