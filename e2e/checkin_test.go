@@ -40,8 +40,20 @@ func TestCheckInMarksTicketOnce(t *testing.T) {
 	if !strings.HasSuffix(at, "Z") || err != nil || ts.Before(before) || ts.After(time.Now().Add(time.Minute)) {
 		t.Fatalf("checked_in_at %q", at)
 	}
-	if strings.Contains(string(r.Body), tk[0].Code) {
-		t.Fatalf("response echoes the ticket code: %s", r.Body)
+	// Spec: Ticket is "id, order, ticket type, holder email, code, status"; check-in returns
+	// 200 {ticket}. The caller just sent the code, so echoing it leaks nothing.
+	if got["code"] != tk[0].Code {
+		t.Fatalf("ticket.code %v, want the code sent %q", got["code"], tk[0].Code)
+	}
+	// the attendee list still never carries codes, checked-in or not
+	items, _ := ckPage(t, do(t, "GET", w.url(w.event, "/attendees"), w.owner, nil))
+	if len(items) != 2 {
+		t.Fatalf("attendees: %v", items)
+	}
+	for _, it := range items {
+		if _, has := it["code"]; has {
+			t.Fatalf("attendee item carries the ticket code: %v", it)
+		}
 	}
 
 	expectErr(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "already_checked_in")
