@@ -12,6 +12,8 @@ import (
 // PG is the Postgres Store.
 type PG struct{}
 
+// eventCols and ttCols are constant column lists concatenated into queries; every value
+// in every query goes through a $n parameter.
 const eventCols = `e.seq, e.id, e.org_id, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local,
 	e.starts_at, e.ends_at, e.status,
 	CASE WHEN e.cover_mime IS NULL THEN NULL ELSE '/api/events/' || e.id || '/cover' END, e.created_at`

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -33,17 +34,28 @@ func evSlug() string {
 // evSQLGate bounds concurrent psql sessions (each may be an ssh connection).
 var evSQLGate = make(chan struct{}, 4)
 
+// evSafe is the only shape of value evSQL accepts: ids, slugs and role names.
+var evSafe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
+
 // evSQL runs sql on the app's database through GATEHOUSE_E2E_PSQL, a shell command that
 // pipes stdin to psql (e.g. `docker compose exec -T db psql -U gatehouse -d gatehouse
 // -qtA -v ON_ERROR_STOP=1`). It is test-only setup for states no merged route can reach
 // yet (an org before piece 2, a cancelled event before piece 8, sold/held counters before
-// piece 4). Skips the test when the variable is unset. Values interpolated into sql must be
-// ids we generated.
-func evSQL(t *testing.T, sql string) string {
+// piece 4). Skips the test when the variable is unset.
+// Each $n in sql becomes args[n-1] as a quoted literal. psql over a pipe has no bind
+// parameters, so this is safe only because every arg must match evSafe (no quotes, no
+// spaces): anything else fails the test before it reaches the database.
+func evSQL(t *testing.T, sql string, args ...string) string {
 	t.Helper()
 	cmd := os.Getenv("GATEHOUSE_E2E_PSQL")
 	if cmd == "" {
 		t.Skip("GATEHOUSE_E2E_PSQL not set: this test needs direct database setup")
+	}
+	for i := len(args); i >= 1; i-- { // from the highest so $1 never eats the start of $10
+		if !evSafe.MatchString(args[i-1]) {
+			t.Fatalf("evSQL: unsafe value %q", args[i-1])
+		}
+		sql = strings.ReplaceAll(sql, fmt.Sprintf("$%d", i), "'"+args[i-1]+"'")
 	}
 	evSQLGate <- struct{}{}
 	defer func() { <-evSQLGate }()
@@ -82,8 +94,8 @@ func evNewOrg(t *testing.T, base string, owner evUser) evOrg {
 		return evOrg{ID: r.json(t)["org"].(map[string]any)["id"].(string), Slug: slug}
 	}
 	id := "org_" + strings.TrimPrefix(evSlug(), "ev-") + "e2e"
-	evSQL(t, fmt.Sprintf(`INSERT INTO orgs (id, name, slug) VALUES ('%s', 'Org', '%s');
-INSERT INTO memberships (org_id, user_id, role) VALUES ('%s', '%s', 'owner');`, id, slug, id, owner.ID))
+	evSQL(t, `INSERT INTO orgs (id, name, slug) VALUES ($1, 'Org', $2);
+INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $3, 'owner');`, id, slug, owner.ID)
 	return evOrg{ID: id, Slug: slug}
 }
 
@@ -97,7 +109,7 @@ func evAddMember(t *testing.T, base string, owner evUser, org evOrg, u evUser, r
 		}
 		return
 	}
-	evSQL(t, fmt.Sprintf(`INSERT INTO memberships (org_id, user_id, role) VALUES ('%s', '%s', '%s');`, org.ID, u.ID, role))
+	evSQL(t, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3);`, org.ID, u.ID, role)
 }
 
 // evSetup is an owner and their org.

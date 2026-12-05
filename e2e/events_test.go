@@ -239,7 +239,7 @@ func TestCancelledEventRefusesChanges(t *testing.T) {
 	id := e["id"].(string)
 	tt := evCreateTT(t, base, owner.Token, org, id, nil)
 	evPublish(t, base, owner.Token, org, id)
-	evSQL(t, fmt.Sprintf(`UPDATE events SET status = 'cancelled' WHERE id = '%s'`, id))
+	evSQL(t, `UPDATE events SET status = 'cancelled' WHERE id = $1`, id)
 
 	expectErr(t, do(t, "PATCH", base+evPath(org, id), owner.Token, map[string]any{"title": "x"}), 409, "event_cancelled")
 	expectErr(t, do(t, "POST", base+evPath(org, id, "publish"), owner.Token, nil), 409, "event_cancelled")
@@ -461,7 +461,7 @@ func TestTicketTypePatch(t *testing.T) {
 	expectErr(t, do(t, "PATCH", p, owner.Token, map[string]any{"sales_end": "2026-01-01T00:00:00Z"}), 400, "validation_error")
 
 	// remaining = quantity - sold - held, and quantity can't go below sold + held.
-	evSQL(t, fmt.Sprintf(`UPDATE ticket_types SET sold = 2, held = 1 WHERE id = '%s'`, tt["id"]))
+	evSQL(t, `UPDATE ticket_types SET sold = 2, held = 1 WHERE id = $1`, tt["id"].(string))
 	got = do(t, "GET", base+evPath(org, e["id"].(string)), owner.Token, nil).json(t)["ticket_types"].([]any)[0].(map[string]any)
 	if got["remaining"] != float64(1) {
 		t.Fatalf("remaining %v", got["remaining"])
