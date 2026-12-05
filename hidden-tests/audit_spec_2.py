@@ -201,7 +201,7 @@ check("non-member on attendees: 404", st(call("GET", ap, xtok), 404, "not_found"
 x = call("GET", xp, iw["otok"])
 recs = list(csv.reader(io.StringIO(x.raw.decode("utf-8")))) if x.status == 200 else []
 check("export: 200 text/csv", x.status == 200 and (x.headers.get("Content-Type") or "").startswith("text/csv"), "%s %s" % (x.status, x.headers.get("Content-Type")))
-check("export columns are ticket_id, email, name, ticket_type, status, checked_in_at", bool(recs) and recs[0] == ["ticket_id", "email", "name", "ticket_type", "status", "checked_in_at"], recs[:1])
+check("export columns are ticket_id, email, name, ticket_type, seat, status, checked_in_at (seat is addendum B's)", bool(recs) and recs[0] == ["ticket_id", "email", "name", "ticket_type", "seat", "status", "checked_in_at"], recs[:1])
 check("export has every ticket of the event", len(recs) == 9, len(recs))
 danger = [c for rec in recs[1:] for c in rec if c[:1] in ("=", "+", "-", "@", "\t", "\r")]
 check("safe to open in a spreadsheet: no cell starts with = + - @ tab or CR", bool(recs) and not danger, danger[:4])

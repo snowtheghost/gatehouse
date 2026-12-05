@@ -104,7 +104,7 @@ check("the entries that existed before the cancel are untouched", L1["items"][:l
 check("the waitlist is cleared, and nobody on it was promoted by the released seats", st(call("GET", wl + "/me", wa), 404, "not_found") and st(call("GET", wl + "/me", wb), 404, "not_found") and items_of(call("GET", "/api/me/orders", wa)) == [] and items_of(call("GET", "/api/me/orders", wb)) == [])
 x = call("GET", ev_path(w, "/attendees.csv"), w["otok"])
 recs = list(csv.reader(io.StringIO(x.raw.decode("utf-8")))) if x.status == 200 else []
-check("the CSV export of a cancelled event still lists every ticket, all void", x.status == 200 and len(recs) == 8 and all(rec[4] == "void" for rec in recs[1:]), [rec[4] for rec in recs[1:]])
+check("the CSV export of a cancelled event still lists every ticket, all void", x.status == 200 and len(recs) == 8 and recs[0][5] == "status" and all(rec[5] == "void" for rec in recs[1:]), [rec[5] for rec in recs[1:]])
 
 print("## Cancelling is permanent")
 check("cancelling again: 409 event_cancelled", st(call("POST", ev_path(w, "/cancel"), w["otok"]), 409, "event_cancelled"))
