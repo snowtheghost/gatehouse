@@ -10,7 +10,7 @@ docker compose up
 
 That is the only step. The API listens on `http://localhost:8080`, every route is under `/api`, and `GET /api/health` answers `{"status":"ok"}` when it is ready. The schema migrates itself at startup. Data lives in a named volume, so it survives `docker compose restart`; `docker compose down -v` resets it.
 
-The first `up` builds the image. Measured at 12:48 PM on 5 December (Junior): on a fresh clone with an empty build cache, 26 seconds from `docker compose up` to the first healthy answer, plus 3.7 seconds to fetch the Postgres image, which that run already had: about 30 seconds in all, against the spec's limit of 60. Both figures are from a fast connection; on a slow one the image pulls add to that time. With the image already built, `up` on an empty volume was healthy in about 3 seconds (Wren, 12:20).
+The first `up` builds the image. Measured at 12:48 PM on 5 December (Junior): on a fresh clone with an empty build cache, 26 seconds from `docker compose up` to the first healthy answer, plus 3.7 seconds to fetch the Postgres image, which that run already had: about 30 seconds in all, against the spec's limit of 60. Both figures are from a fast connection; on a slow one the image pulls add to that time. With the image already built, `up` on an empty volume was healthy in about 3 seconds (Wren, 12:20, and 3.2 seconds again on a fresh clone at 3:27 PM; 1.2 seconds after `docker compose restart`, with the data kept). A second cold run, by Justin at 3:27 PM on another machine that had never built it: the build took 26 seconds and the first healthy answer came 35 seconds after the image pulls finished (times read from Docker by Junior). Since then the build stage uses the Alpine Go image, 64 MB to download where the earlier one was 305 MB (sizes read from the registry, amd64); that change was built and tested here but not timed cold.
 
 Configuration is read from the environment, with the spec's defaults set in `docker-compose.yml`:
 
@@ -98,7 +98,7 @@ As of 3:31 PM on 5 December. `docs/LIVE.md` has the state of the build; `SECURIT
 - A ticket sent to an email with no account belongs to whoever registers that email first: Addendum B's model, with no email verification in the spec.
 - The app uses one database role, which also owns the tables (see `SECURITY.md`).
 - Not waited out: the 24 hour token expiry and the 24 hour idempotency key retention. Both were read in the code only.
-- The cold start was measured on our own build machine, not on a judge's: see "Run it" for the number and what it does not cover.
+- The cold start was measured on two of our own machines, not on a judge's: see "Run it" for the numbers and what they do not cover.
 
 ## Where things are
 
