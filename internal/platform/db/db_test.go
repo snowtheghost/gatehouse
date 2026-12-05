@@ -40,6 +40,19 @@ func TestNoOversellCheck(t *testing.T) {
 	}
 }
 
+// Open makes every pooled connection plan each statement with its real values, so a
+// prepared statement never runs on Postgres's generic plan (see Open).
+func TestPooledConnectionsForceCustomPlans(t *testing.T) {
+	pool := dbtest.Pool(t)
+	var mode string
+	if err := pool.QueryRow(context.Background(), `SHOW plan_cache_mode`).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "force_custom_plan" {
+		t.Fatalf("plan_cache_mode = %q, want force_custom_plan", mode)
+	}
+}
+
 func TestSecretIsStable(t *testing.T) {
 	pool := dbtest.Pool(t)
 	a, err := db.Secret(context.Background(), pool, "test_secret")

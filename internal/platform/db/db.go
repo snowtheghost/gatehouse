@@ -33,6 +33,12 @@ func Open(ctx context.Context, url string, maxConns int32) (*pgxpool.Pool, error
 		return nil, fmt.Errorf("parse database url: %w", err) // pgx never echoes the password
 	}
 	cfg.MaxConns = maxConns
+	// Plan every statement with its real parameter values. pgx prepares each query once per
+	// connection, and after five runs Postgres may switch it to one generic plan made without
+	// the values. On a database holding many small orgs and one big one, that generic plan
+	// for the ledger summary loops over every ledger row of the org once per order: seconds
+	// per request instead of milliseconds. Needs Postgres 12+ (compose runs 17).
+	cfg.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_custom_plan"
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
