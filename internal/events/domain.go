@@ -34,6 +34,7 @@ type Event struct {
 	EndsAt        clock.Time `json:"ends_at"`
 	Status        string     `json:"status"`
 	CoverURL      *string    `json:"cover_url"`
+	TeamID        *string    `json:"team_id"` // null when the event belongs to no team (Addendum A)
 	CreatedAt     clock.Time `json:"created_at"`
 }
 
