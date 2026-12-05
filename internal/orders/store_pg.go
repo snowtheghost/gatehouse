@@ -111,6 +111,23 @@ func (PG) LockPublishedEvent(ctx context.Context, q db.Q, eventID string) (Event
 	return e, err
 }
 
+// MarkPaid and MarkCancelled are the conditional UPDATEs that make paying and cancelling
+// happen at most once per order (T20): the row lock queues concurrent attempts, and each
+// one after the first sees a status that is no longer pending and changes nothing.
+// expires_at > now() refuses an order whose hold has ended even before the expiry worker
+// has marked it expired. user_id = $2 scopes the write to the buyer.
+func (PG) MarkPaid(ctx context.Context, q db.Q, buyerID, orderID, cardLast4 string) (Order, error) {
+	return scanOrder(q.QueryRow(ctx, `UPDATE orders AS o SET status = 'paid', card_last4 = $3, paid_at = now(), updated_at = now()
+		WHERE o.id = $1 AND o.user_id = $2 AND o.status = 'pending' AND o.expires_at > now()
+		RETURNING `+orderCols, orderID, buyerID, cardLast4))
+}
+
+func (PG) MarkCancelled(ctx context.Context, q db.Q, buyerID, orderID string) (Order, error) {
+	return scanOrder(q.QueryRow(ctx, `UPDATE orders AS o SET status = 'cancelled', updated_at = now()
+		WHERE o.id = $1 AND o.user_id = $2 AND o.status = 'pending' AND o.expires_at > now()
+		RETURNING `+orderCols, orderID, buyerID))
+}
+
 // ClaimExpired: FOR UPDATE SKIP LOCKED lets several workers (or app instances) run at
 // once without waiting on each other or on an order being paid or cancelled right now;
 // the outer status check makes the move pending -> expired happen at most once.
