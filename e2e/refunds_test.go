@@ -81,7 +81,7 @@ func TestRefundErrorsRefundNothing(t *testing.T) {
 	rfRefundErr(t, w, w.owner, o1, []string{}, 400, "validation_error")
 	rfRefundErr(t, w, w.owner, o1, []string{"nope"}, 400, "validation_error")
 	path := base + "/api/orgs/" + w.orgID + "/orders/" + o1 + "/refunds"
-	for _, key := range []string{"", strings.Repeat("k", 256), "bad\x01key"} {
+	for _, key := range []string{"", strings.Repeat("k", 256), "k\u00e9y"} {
 		r, err := ordSend("POST", path, w.owner, key, map[string]any{"ticket_ids": rfIDs(t1[0])})
 		if err != nil {
 			t.Fatal(err)
