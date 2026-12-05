@@ -66,17 +66,23 @@ func (s *Cancels) Cancel(ctx context.Context, orgID, eventID string) (Event, err
 //     then see the event cancelled (404);
 //  2. every order of the event FOR UPDATE, in every status. A pay holds its order row
 //     before the ticket types, so a pay in flight finishes first and leaves a paid order
-//     (refunded in step 4), or waits and then finds it no longer pending (409);
-//  3. status cancelled, before anything is released, so Release never promotes anyone
+//     (refunded in step 5), or waits and then finds it no longer pending (409);
+//  3. EVERY ticket type of the event, through the platform lock (ascending id), before any
+//     refund: a CSV import locks the ticket types it names in that same order without the
+//     event row, so locking them one order at a time inside the refunds would deadlock
+//     against it. From here no order can appear: creating one waits on the event row, a
+//     waitlist promotion on the ticket types. One that appeared after step 2 (a promotion
+//     committed by a buyer's cancel, an expiry or a refund that held one of the orders step
+//     2 waited for) was not locked there: start again (errOrdersChanged);
+//  4. status cancelled, before anything is released, so Release never promotes anyone
 //     from the waitlist: the event is dead;
-//  4. every order through piece 6's RefundAllTickets (it locks the order, its tickets, then
-//     their ticket types, like every refund): paid and partially refunded orders are
-//     refunded for every ticket not yet void, checked-in ones included, with a refund
-//     ledger entry and order.refunded each; other orders are left alone;
-//  5. every ticket type of the event (the platform lock, ascending id). From here no order
-//     can appear: creating one waits on the event row, a waitlist promotion on the ticket
-//     types. One that appeared after step 2 (a promotion committed by a buyer's cancel, an
-//     expiry or a refund in flight) was not locked there: start again (errOrdersChanged);
+//  5. every order through piece 6's RefundAllTickets: paid and partially refunded orders
+//     are refunded for every ticket not yet void, checked-in ones included, with a refund
+//     ledger entry and order.refunded each; other orders are left alone. Its own ticket type
+//     lock re-locks rows this transaction already holds, so it never waits. It locks the
+//     order's tickets after the ticket types, which is safe: nothing holds a ticket row and
+//     then waits for a ticket type or an order (check-in locks only the ticket; pays and
+//     refunds queue on the order rows held since step 2; imports insert new tickets);
 //  6. void every ticket still not void (comp tickets from CSV import: no order, no payment,
 //     never refunded) and release their units;
 //  7. cancel every pending order (status cancelled) and release the units they held;
@@ -97,14 +103,6 @@ func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, err
 		if err != nil {
 			return err
 		}
-		if out, err = s.events.store.UpdateEvent(ctx, tx, orgID, next); err != nil {
-			return err
-		}
-		for _, id := range orderIDs {
-			if err := s.refunds.RefundAllTickets(ctx, tx, orgID, id); err != nil {
-				return err
-			}
-		}
 		tts, err := s.lockTicketTypes(ctx, tx, eventID)
 		if err != nil {
 			return err
@@ -115,6 +113,14 @@ func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, err
 		}
 		if n != len(orderIDs) {
 			return errOrdersChanged
+		}
+		if out, err = s.events.store.UpdateEvent(ctx, tx, orgID, next); err != nil {
+			return err
+		}
+		for _, id := range orderIDs {
+			if err := s.refunds.RefundAllTickets(ctx, tx, orgID, id); err != nil {
+				return err
+			}
 		}
 		sold, err := s.store.VoidTickets(ctx, tx, orgID, eventID)
 		if err != nil {

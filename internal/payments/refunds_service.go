@@ -110,9 +110,9 @@ func (s *Refunds) Refund(ctx context.Context, userID, orgID, orderID, key string
 // orderID (orgID's) is paid or partially_refunded, it refunds every ticket of it that is
 // not void yet, checked-in ones included, exactly as a refund does (one refund ledger
 // entry for their prices, tickets void, inventory released, order refunded, order.refunded
-// fired). For any other order it does nothing. Call it BEFORE voiding the event's other
-// tickets and before locking any ticket type: it locks the order, then its tickets, then
-// their ticket types, the same order as every refund.
+// fired). For any other order it does nothing. It locks the order, then its tickets, then
+// their ticket types; event cancel calls it after locking every order and every ticket type
+// of the event (see events.Cancels.cancel), so those locks are re-locks and never wait.
 func (s *Refunds) RefundAllTickets(ctx context.Context, tx db.Q, orgID, orderID string) error {
 	st, found, err := s.store.LockOrderStatus(ctx, tx, orgID, orderID)
 	if err != nil {
