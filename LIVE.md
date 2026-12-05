@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 2:32 PM**
+**Last updated: 2:41 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -102,7 +102,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D42 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D43 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 **Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 and D21 to D23 in `DECISIONS.md`. **All of addendum A is merged and green on main as of 1:42** (178 run, 169 pass, 0 fail, 9 skip on defaults; 50 of 50 on the fast instance). Justin was asked at 1:43 to get the last addendum from the host. Jan's lock so a refund cannot cross an event changing teams went in as #33. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
@@ -125,6 +125,10 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 | B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | #40 | **merged 2:29**: every piece of addendum B is on main. Built on main both ways first: 232 pass and 1 fail on defaults, 116 of 117 on the fast build. The 1 is Wren's own test for the changed D24, waiting on the promo order fix, not seats. All 16 seat tests pass, and the 2 transfer tests that waited on the `seat` key. Read: the seats table and every seat query |
 | B4 | Transfers: both ticket routes, the new code, the 3-transfer limit, the current holder, codes hidden from the buyer after a transfer, the webhook | Junior | #37 | **merged 2:15**. Built on main both ways first: 184 pass on defaults; on the fast build 13 of 15 transfer tests pass, the three races and the real webhook delivery included; the other 2 wait on B3's `seat` key. Read: the holder check, the move, the buyer's view |
 | HB | Hidden tests for B from the addendum text alone (`test_14` promo 20, `test_15` fees and tax 15, `test_16` seats 16, `test_17` transfers 15) | Wren | | **written and on main at 2:00**, 66 tests. Not yet run against any B route, since none exists; expect some of my own mistakes on the first run. Two base tests were changed where B changes the contract (the ledger summary gains two keys, the export gains a column), and the base suite still passes on main |
+| F1 | A transferred ticket shows the new holder's name when they have an account (D36) | Junior | #42 | **merged 2:31**. Built on main first; Wren's transfer tests, with the name check added, pass on it |
+| F2 | Promo: a user's own redemption outranks the cap (D24 as changed) | Junior | #43 | **merged 2:41**. Built on main first: 231 pass, and the only 2 red are Wren's new tests for D37, which wait on F3 |
+| F3 | A seated order's items carry their seats (D37) | Junior | | building |
+| F4 | From the line-by-line audit (Fable, 2:40): seats are checked before the promo claim (D24), and a replay returns the stored response whatever has changed since (D43) | Junior | | building |
 | J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
 
 Lock rules for B (Junior): seats change only under the ticket type lock orders already take; the promo row locks last, after ticket types, on create, expiry and cancel alike; a transfer locks only its ticket row, the row check-in and refund already lock.

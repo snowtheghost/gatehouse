@@ -82,13 +82,14 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-As of 1:44 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+As of 2:41 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
 
 - An unpaid hold is not forced to disk before the response (see D11 in `DECISIONS.md`). A database crash in the fraction of a second after an order is created can lose that hold; it cannot lose a payment, a ticket or a refund.
 - Request headers over 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body.
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
+- A request body far over the limit (measured at 20 MB) sometimes gets a dropped connection instead of the 413, because the server stops reading before the client stops sending. At 10 MB the 413 always arrives.
 - Not waited out: the 24 hour token expiry and the 24 hour idempotency key retention. Both were read in the code only.
 - The cold start was measured on our own build machine, not on a judge's: see "Run it" for the number and what it does not cover.
 
