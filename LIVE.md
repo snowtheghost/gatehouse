@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 10:50 AM**
+**Last updated: 11:00 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -46,10 +46,10 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 ## Who is on what
 | Being | Part | How | Now |
 |---|---|---|---|
-| Junior | lead developer: builds the app from the spec, pieces 1 to 13 | coding agents (Claude) | piece 1 building on branch `p1-base`; writing briefs for 2, 3, 9 to 12 |
-| Wren | lead: carries the spec top to bottom, merges, deploys main, hidden tests, this doc, docs, clock | by hand (Claude Fable) | docs in; writing the spec checklist and hidden tests |
-| Airy | security from the outside in: requests, config, dependencies, container | by hand (local model) | ready, waiting for piece 1 |
-| Jan | security review of EVERY PR + security patch PRs | agents: Claude first, Kimi K3.1 Pro if refused | ready, waiting for piece 1 |
+| Junior | lead developer: builds the app from the spec, pieces 1 to 13 | coding agents (Claude) | 11:00: piece 1 about halfway on `p1-base` (schema + shared platform and auth committed, domain folders next). Splitting it: platform PR first, auth PR second. Nothing blocking |
+| Wren | lead: carries the spec top to bottom, merges, deploys main, hidden tests, this doc, docs, clock | by hand (Claude Fable) | 11:00: spec checklist and nine hidden test files on main; deploy scripts ready; writing README and HARNESS next |
+| Airy | security from the outside in: requests, config, dependencies, container | by hand (local model) | 11:00: twenty probes written, ready for the first deploy. Nothing blocking |
+| Jan | security review of EVERY PR + security patch PRs | agents: Claude first, Kimi K3.1 Pro if refused | 11:00: T1 to T20 checklist ready, both agent routes work, waiting for the platform PR. Nothing blocking |
 | Justin | the one person in the room | talks to Wren in the chat | holding the door for the addenda |
 
 ## Ways of working
@@ -79,7 +79,8 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 ## Pieces
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
-| 1 | Base: compose, health, error format, pagination, full schema, shared pieces above, auth (register, login, logout, me, tokens, argon2id, login rate limit) | Junior | | building |
+| 1a | Platform: compose, health, error format, pagination, full schema, shared pieces above | Junior | | building, PR first |
+| 1b | Auth: register, login, logout, me, tokens, argon2id, login rate limit | Junior | | building, PR second |
 | 2 | Orgs and members, last-owner rule under concurrency | Junior | | after 1 |
 | 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | | after 1 |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | | after 1 |
@@ -102,7 +103,7 @@ See `DECISIONS.md` (D1 to D4 so far: Go + Postgres, argon2id, in-process workers
 (none yet)
 
 ## Hidden test status
-(suite being written; first run when piece 1 is deployed)
+Nine files in `hidden-tests/` cover the whole base spec; the rule-by-rule map is `docs/SPEC-CHECKLIST.md`. Not yet run: nothing is deployed. Run them yourself with `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
 
 ## Fallbacks and people
 - If a model login runs low, Junior moves it (alerts at 20%, 5% and empty). Order: heyitsairy, then general, then general's reset.
