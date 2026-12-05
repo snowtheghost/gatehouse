@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/snowtheghost/gatehouse/internal/events"
-	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
 )
@@ -56,8 +55,8 @@ func (s *Service) Import(ctx context.Context, orgID, eventID string, file []byte
 		if err != nil {
 			return err
 		}
-		if ev.Status == events.Cancelled {
-			return apperr.New(apperr.EventCancelled, "the event is cancelled")
+		if err := ev.CheckNotCancelled(); err != nil {
+			return err
 		}
 		types := make([]TicketType, len(locked))
 		for i, t := range locked {
