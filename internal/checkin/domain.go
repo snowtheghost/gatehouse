@@ -10,8 +10,9 @@ import (
 )
 
 // Ticket is a ticket as check-in, its webhook and the attendee list show it. It has no
-// code: the code is the entry credential, the scanner already holds it and the list never
-// needs it (T17).
+// code: the code is the entry credential and appears only on the check-in response, which
+// adds back the code the caller just sent (checkedIn in http.go); the webhook and the
+// attendee list never carry it (T17).
 type Ticket struct {
 	Seq          int64       `json:"-"`
 	ID           string      `json:"id"`

@@ -7,6 +7,13 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 )
 
+// checkedIn is the check-in response's ticket: the Ticket plus its code, which is the code
+// the caller just sent (it matched exactly), so echoing it leaks nothing.
+type checkedIn struct {
+	Ticket
+	Code string `json:"code"`
+}
+
 // Register mounts the check-in and attendee list routes (owner and staff).
 func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	event := func(c *httpx.Ctx) (events.Event, error) {
@@ -25,7 +32,7 @@ func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 			if err != nil {
 				return err
 			}
-			return c.JSON(http.StatusOK, map[string]Ticket{"ticket": t})
+			return c.JSON(http.StatusOK, map[string]checkedIn{"ticket": {Ticket: t, Code: body.Code}})
 		}))
 
 	mux.Handle("GET /api/orgs/{orgId}/events/{eventId}/attendees", httpx.Org(p, httpx.OwnerOrStaff, event,
