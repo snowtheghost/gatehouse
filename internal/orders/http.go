@@ -20,6 +20,9 @@ func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	mux.Handle("GET /api/me/orders", p.Authed(h.myOrders))
 	mux.Handle("GET /api/me/tickets", p.Authed(h.myTickets))
 	mux.Handle("GET /api/orgs/{orgId}/orders", httpx.Org(p, httpx.OwnerOrStaff, httpx.NoLoad, h.orgOrders))
+	// Addendum B: the current holder's ticket routes (transfer_http.go).
+	mux.Handle("GET /api/tickets/{ticketId}", p.Authed(h.ticket))
+	mux.Handle("POST /api/tickets/{ticketId}/transfer", p.Authed(h.transfer))
 }
 
 // create: 401 (pipeline), 404 unless the event is published, 400 for the key and the body,
@@ -47,7 +50,7 @@ func (h handlers) create(c *httpx.Ctx) error {
 }
 
 func (h handlers) get(c *httpx.Ctx) error {
-	v, err := h.svc.Get(c.Context(), c.Caller.UserID, c.PathValue("orderId"))
+	v, err := h.svc.Get(c.Context(), c.Caller.UserID, c.Caller.Email, c.PathValue("orderId"))
 	if err != nil {
 		return err
 	}
@@ -62,11 +65,11 @@ func (h handlers) myOrders(c *httpx.Ctx) error {
 	if err != nil {
 		return err
 	}
-	rows, err := h.svc.BuyerOrders(c.Context(), c.Caller.UserID, req.After, req.Fetch())
+	rows, err := h.svc.BuyerOrders(c.Context(), c.Caller.UserID, c.Caller.Email, req.After, req.Fetch())
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpx.NewPage(c, req, rows, orderSeq))
+	return c.JSON(http.StatusOK, httpx.NewPage(c, req, rows, func(o BuyerOrder) int64 { return o.Seq }))
 }
 
 func (h handlers) myTickets(c *httpx.Ctx) error {

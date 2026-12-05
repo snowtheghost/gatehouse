@@ -42,6 +42,9 @@ const (
 	AlreadyCheckedIn    = "already_checked_in"
 	TicketVoid          = "ticket_void"
 	TeamNotEmpty        = "team_not_empty" // Addendum A (it reuses already_member above)
+	// Addendum B, transfers (they reuse ticket_void and ticket_checked_in above)
+	TransferClosed       = "transfer_closed"
+	TransferLimitReached = "transfer_limit_reached"
 	// 413
 	PayloadTooLarge = "payload_too_large"
 	// 429

@@ -29,12 +29,12 @@ func scanOrder(row pgx.Row, extra ...any) (Order, error) {
 }
 
 const ticketCols = `t.seq, t.id, t.order_id, t.event_id, t.ticket_type_id, t.holder_email, t.holder_name, t.code,
-	t.status, t.price_cents, t.fee_cents, t.tax_cents, t.refunded_cents, t.checked_in_at, t.created_at`
+	t.status, t.price_cents, t.fee_cents, t.tax_cents, t.refunded_cents, t.checked_in_at, t.transfer_count, t.created_at`
 
 func scanTicket(row pgx.Row) (Ticket, error) {
 	var t Ticket
 	err := row.Scan(&t.Seq, &t.ID, &t.OrderID, &t.EventID, &t.TicketTypeID, &t.HolderEmail, &t.HolderName, &t.Code,
-		&t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents, &t.RefundedCents, &t.CheckedInAt, &t.CreatedAt)
+		&t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents, &t.RefundedCents, &t.CheckedInAt, &t.TransferCount, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}
