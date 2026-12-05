@@ -32,8 +32,8 @@ internal/platform    shared parts every domain uses
   db                 the pool, transactions, migrations
   idem               idempotency keys
   ids, clock, config random ids, time, environment
-internal/<domain>    identity, orgs, teams, events, orders, payments, waitlist,
-                     checkin, attendees, media, webhooks
+internal/<domain>    identity, orgs, teams, events, orders, promos, payments,
+                     waitlist, checkin, attendees, media, webhooks
   domain.go          the rules, with no SQL and no HTTP in them
   service.go         use cases: each runs its rules inside one transaction
   store.go           the small interface the service needs
@@ -48,6 +48,8 @@ The design choices that carry the spec's hard rules:
 - **One request pipeline.** Every route is registered through `httpx`, which applies the spec's error order in one place: authenticate (401), find the org and the caller's membership and load the path objects through loaders scoped to that org (404), check the role (403), and only then run the handler, which decodes the body (400) and calls the service (409). A non-member and a missing org get the same 404, so nothing about another tenant leaks.
 - **Tenant scoping in SQL.** Every query on tenant data takes the org id as a required argument. An object named under the wrong org is simply not found.
 - **One answer to "who covers this event" (Addendum A, teams).** `teams.Scope` is loaded once per request and is the only place that decides which events a member covers and which they lead. Every org route that takes an event goes through one loader that asks it, so an event outside a member's team subtree is the same 404 as an unknown id, and every list filters by it in SQL. The team tree is locked per org when a team is created or moved, so two moves at once cannot make a cycle or pass the depth limit.
+- **One place that prices a ticket (Addendum B).** `orders.PriceTicket` prices one ticket in whole cents: the price minus any promo discount, the fee, and the tax on both, rounded to the nearest cent with halves up, in integers only. An order's sums are added up from its tickets, never worked out on a total. Each ticket keeps what it cost from the moment its order is created, and a refund pays back from those stored numbers: price and tax on a refund, the fee as well when the event is cancelled.
+- **Promo codes, seats and transfers reuse the locks that were already there (Addendum B).** A promo redemption is a row keyed by code and user, written in the order's own transaction under the promo row's lock, so the cap and the once-per-user rule hold under a rush, and expiry or cancel deletes the row. A seat changes hands only under its ticket type's lock, the same lock every order already takes. A transfer locks the ticket row that check-in and refund also lock, so of a transfer, a check-in and a refund at the same moment exactly one goes first.
 - **Inventory under a row lock.** Each ticket type row carries its own `sold` and `held` counts. Every change to them happens under `SELECT ... FOR UPDATE` on that row, ticket types are always locked in ascending id order so two orders cannot deadlock, and a `CHECK (sold + held <= quantity)` constraint is the last line of defence against overselling.
 - **One way to release inventory.** Cancelling, expiry, refunds and event cancellation all return units through a single function, which offers them to the waitlist before they go back on sale.
 - **Exactly-once money.** Paying, refunding and checking in are conditional updates inside a transaction, so of two simultaneous requests exactly one wins. The ledger is append-only, enforced by a database trigger that rejects every update, delete and truncate.
@@ -100,5 +102,6 @@ As of 1:44 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md`
 | `LIVE.md` | The live state of the build during the event |
 | `docs/SPEC.md` | The spec as released |
 | `docs/ADDENDUM-A.md` | Addendum A (teams) as released at 1:00 PM |
+| `docs/ADDENDUM-B.md` | Addendum B (promo codes, fees and tax, reserved seats, ticket transfers) as released at 1:45 PM |
 | `docs/SPEC-CHECKLIST.md` | Every rule, its piece, its test, its state |
 | `docs/THREATS.md` | The threat list every review was held against |
