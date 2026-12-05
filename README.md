@@ -32,7 +32,7 @@ internal/platform    shared parts every domain uses
   db                 the pool, transactions, migrations
   idem               idempotency keys
   ids, clock, config random ids, time, environment
-internal/<domain>    identity, orgs, events, orders, payments, waitlist,
+internal/<domain>    identity, orgs, teams, events, orders, payments, waitlist,
                      checkin, attendees, media, webhooks
   domain.go          the rules, with no SQL and no HTTP in them
   service.go         use cases: each runs its rules inside one transaction
@@ -47,6 +47,7 @@ The design choices that carry the spec's hard rules:
 
 - **One request pipeline.** Every route is registered through `httpx`, which applies the spec's error order in one place: authenticate (401), find the org and the caller's membership and load the path objects through loaders scoped to that org (404), check the role (403), and only then run the handler, which decodes the body (400) and calls the service (409). A non-member and a missing org get the same 404, so nothing about another tenant leaks.
 - **Tenant scoping in SQL.** Every query on tenant data takes the org id as a required argument. An object named under the wrong org is simply not found.
+- **One answer to "who covers this event" (Addendum A, teams).** `teams.Scope` is loaded once per request and is the only place that decides which events a member covers and which they lead. Every org route that takes an event goes through one loader that asks it, so an event outside a member's team subtree is the same 404 as an unknown id, and every list filters by it in SQL. The team tree is locked per org when a team is created or moved, so two moves at once cannot make a cycle or pass the depth limit.
 - **Inventory under a row lock.** Each ticket type row carries its own `sold` and `held` counts. Every change to them happens under `SELECT ... FOR UPDATE` on that row, ticket types are always locked in ascending id order so two orders cannot deadlock, and a `CHECK (sold + held <= quantity)` constraint is the last line of defence against overselling.
 - **One way to release inventory.** Cancelling, expiry, refunds and event cancellation all return units through a single function, which offers them to the waitlist before they go back on sale.
 - **Exactly-once money.** Paying, refunding and checking in are conditional updates inside a transaction, so of two simultaneous requests exactly one wins. The ledger is append-only, enforced by a database trigger that rejects every update, delete and truncate.
@@ -79,13 +80,14 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-As of 12:50 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+As of 1:44 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
 
 - An unpaid hold is not forced to disk before the response (see D11 in `DECISIONS.md`). A database crash in the fraction of a second after an order is created can lose that hold; it cannot lose a payment, a ticket or a refund.
 - Request headers over 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body.
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
+- Teams: a refund by a lead is not locked against the event being moved to another team at the same moment. The refund is decided by where the event is when the refund checks it. (A lead being removed at the same moment is locked.)
 - Not waited out: the 24 hour token expiry and the 24 hour idempotency key retention. Both were read in the code only.
 - The cold start was measured on our own build machine, not on a judge's: see "Run it" for the number and what it does not cover.
 
@@ -98,5 +100,6 @@ As of 12:50 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md
 | `SECURITY.md` | Where each security control lives in the code, and the known limits |
 | `LIVE.md` | The live state of the build during the event |
 | `docs/SPEC.md` | The spec as released |
+| `docs/ADDENDUM-A.md` | Addendum A (teams) as released at 1:00 PM |
 | `docs/SPEC-CHECKLIST.md` | Every rule, its piece, its test, its state |
 | `docs/THREATS.md` | The threat list every review was held against |
