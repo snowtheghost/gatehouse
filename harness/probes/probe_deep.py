@@ -149,15 +149,34 @@ def main():
     else:
         skip("T5 CSV injection", f"import {s}")
 
-    # T9: uploads sniffed by content, not by name or declared type
+    # T9: uploads sniffed by content, not by name or declared type.
+    # D7: the cover body is multipart/form-data with a file field (spec: the route says so),
+    # so a non-multipart body is invalid input and gets 400 before anything is sniffed.
+    def multipart(field_name, filename, data, declared="image/png"):
+        boundary = "----probe" + rnd(12)
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field_name}\"; "
+                f"filename=\"{filename}\"\r\nContent-Type: {declared}\r\n\r\n").encode() + data + \
+               f"\r\n--{boundary}--\r\n".encode()
+        return body, "multipart/form-data; boundary=" + boundary
+
     fake_png = b"this is not a png at all"
-    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=fake_png, ctype="image/png",
-                  headers={"Content-Type": "image/png"})
-    check("T9 text pretending to be image/png is refused", s == 400, f"{s} {b}")
+    body, ct = multipart("file", "cover.png", fake_png, "image/png")
+    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=body, ctype=ct)
+    check("T9 text named .png and declared image/png is refused (sniffed, not trusted)", s == 400, f"{s} {b}")
+
     png = bytes.fromhex("89504e470d0a1a0a") + b"\x00\x00\x00\rIHDR" + b"\x00"*40
+    body, ct = multipart("file", "cover.txt", png, "text/plain")
+    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=body, ctype=ct)
+    check("T9 real PNG bytes accepted despite a .txt name and text/plain", s == 200, f"{s} {str(b)[:120]}")
+
+    # D7: non-multipart body is invalid input
     s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=png,
-                  headers={"Content-Type": "application/octet-stream"})
-    check("T9 real PNG bytes accepted whatever the header says", s == 200, f"{s} {str(b)[:120]}")
+                  headers={"Content-Type": "image/png"})
+    check("D7 non-multipart cover body is 400 validation_error", s == 400, f"{s} {b}")
+    # D7: multipart with no file field
+    body, ct = multipart("notfile", "x.png", png)
+    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=body, ctype=ct)
+    check("D7 multipart with no file field is 400", s == 400, f"{s} {b}")
     s, raw, hdrs = req("GET", f"/api/events/{ev}/cover")
     if s == 200:
         check("T9 cover served as image/*", str(hdrs.get("Content-Type","")).startswith("image/"), str(hdrs.get("Content-Type")))
