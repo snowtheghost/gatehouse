@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -115,7 +116,10 @@ func (s *Service) TicketInOrder(ctx context.Context, q db.Q, orderID, ticketID s
 // CreatePromotedOrder creates the 1-unit order for a user promoted from tt's waitlist,
 // inside tx, priced like any order (fee and tax, never a promo code: D29). Total > 0:
 // pending, held until now + ORDER_HOLD_SECONDS. Total 0: paid with its ticket issued, no
-// ledger entry. It does NOT touch counters: Release does that, from the order's status.
+// ledger entry. It does NOT touch counters: Release does that, from the order's status. For
+// a seated type the order is for the seat being released ("A freed seat goes to the first
+// person in line, as a pending order for that seat"): the caller freed it just before, under
+// tt's lock, and TakeFreeSeat gives it to this order, held or sold.
 func (s *Service) CreatePromotedOrder(ctx context.Context, tx db.Q, tt events.TicketType, userID string) (Order, []Ticket, error) {
 	now := clock.Now()
 	o := NewOrder(ids.New(ids.Order), tt.OrgID, tt.EventID, userID, []Line{{TicketTypeID: tt.ID, Quantity: 1}},
@@ -129,17 +133,33 @@ func (s *Service) CreatePromotedOrder(ctx context.Context, tx db.Q, tt events.Ti
 	if err != nil {
 		return o, nil, err
 	}
+	var seats []string
+	if tt.Seated {
+		label, err := s.events.TakeFreeSeat(ctx, tx, tt.ID, o.ID, seatStatus(o))
+		if err != nil {
+			return o, nil, err
+		}
+		seats = []string{label}
+	}
 	if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
 		return o, nil, err
 	}
 	o.Items = []Item{it}
 	tickets := []Ticket{}
 	if o.Status == Paid {
-		if tickets, err = s.store.IssueTickets(ctx, tx, o, it, []string{ids.TicketCode()}, []string{ids.New(ids.Ticket)}); err != nil {
+		if tickets, err = s.issue(ctx, tx, o, it, seats); err != nil {
 			return o, nil, err
 		}
 	}
 	return o, tickets, nil
+}
+
+// seatStatus is the status o's seats take: held while it is pending, sold once it is paid.
+func seatStatus(o Order) string {
+	if o.Status == Paid {
+		return events.SeatSold
+	}
+	return events.SeatHeld
 }
 
 // View is an order with its tickets: the body of create and GET /api/orders/{orderId}.
@@ -200,7 +220,7 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 // foreign key check would share-lock the ticket type row and deadlock against another
 // order's FOR UPDATE. Any error rolls everything back: nothing is held, nothing is
 // inserted and the key stays unused (T12, T20).
-func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, lines []Line, promoCode *string) (status int, body []byte, err error) {
+func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, lines []LineIn, promoCode *string) (status int, body []byte, err error) {
 	merged, err := MergeLines(lines)
 	if err != nil {
 		return 0, nil, err
@@ -222,6 +242,9 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 			return err
 		}
 		if err := CheckLines(eventID, merged, tts); err != nil {
+			return err
+		}
+		if err := s.checkSeatsExist(ctx, tx, merged); err != nil {
 			return err
 		}
 		now := clock.Now()
@@ -315,6 +338,22 @@ func (s *Service) ticketTypes(ctx context.Context, tx db.Q, eventID string, line
 	return out, nil
 }
 
+// checkSeatsExist is the last 400 step: every seat of a seated line must be a seat of its
+// ticket type ("an unknown label ... returns 400 validation_error"). Seats never change
+// after create, so this reads them without a lock; whether they are free is decided under
+// the ticket type lock in fill.
+func (s *Service) checkSeatsExist(ctx context.Context, tx db.Q, lines []Line) error {
+	for _, l := range lines {
+		if !l.Seated() {
+			continue
+		}
+		if err := s.events.CheckSeatsExist(ctx, tx, l.TicketTypeID, l.Seats); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // lockTicketTypes locks the lines' ticket types of eventID (ascending id, the platform
 // lock) and returns them by id, with fresh counters. The lock is scoped to the event in
 // its SQL: another event's ticket type is never locked or returned, so nothing ever
@@ -336,14 +375,24 @@ func (s *Service) lockTicketTypes(ctx context.Context, tx db.Q, eventID string, 
 }
 
 // fill takes a new order's units out of sale, under the ticket type locks Create holds
-// (CheckRemaining has passed): its items and counters (held for a pending order, sold for
-// a paid one) and, when it is paid (total 0), its tickets and the order.paid webhook. The
-// DB also refuses sold + held > quantity: the last line of defence (T20).
+// (CheckRemaining has passed): its items, its seats (409 seat_unavailable unless every seat
+// asked for is available: a conditional UPDATE under the ticket type lock, so a seat is never
+// held or sold twice, T33) and counters (held for a pending order, sold for a paid one) and,
+// when it is paid (total 0), its tickets and the order.paid webhook. Any 409 rolls the whole
+// transaction back: nothing is held. The DB also refuses sold + held > quantity: the last
+// line of defence (T20).
 func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 	tickets := []Ticket{}
 	for _, it := range o.Items {
 		if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
 			return View{}, err
+		}
+		var seats []string
+		if len(it.Seats) > 0 {
+			var err error
+			if seats, err = s.events.HoldSeats(ctx, tx, it.TicketTypeID, o.ID, it.Seats, seatStatus(o)); err != nil {
+				return View{}, err
+			}
 		}
 		if o.Status == Pending {
 			if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, 0, it.Quantity); err != nil {
@@ -354,7 +403,7 @@ func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 		if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, it.Quantity, 0); err != nil {
 			return View{}, err
 		}
-		issued, err := s.issue(ctx, tx, o, it)
+		issued, err := s.issue(ctx, tx, o, it, seats)
 		if err != nil {
 			return View{}, err
 		}
@@ -369,13 +418,17 @@ func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 }
 
 // issue issues one ticket per unit of a paid order line to the buyer, status valid, each
-// with a code of 128 random bits (T17).
-func (s *Service) issue(ctx context.Context, tx db.Q, o Order, it Item) ([]Ticket, error) {
+// with a code of 128 random bits (T17). seats is nil for an unseated type, else the labels of
+// the line's seats, one per ticket.
+func (s *Service) issue(ctx context.Context, tx db.Q, o Order, it Item, seats []string) ([]Ticket, error) {
+	if seats != nil && len(seats) != it.Quantity { // never: the seats were taken for this line
+		return nil, fmt.Errorf("order %s: %d seats for %d tickets", o.ID, len(seats), it.Quantity)
+	}
 	codes, tids := make([]string, it.Quantity), make([]string, it.Quantity)
 	for i := range codes {
 		codes[i], tids[i] = ids.TicketCode(), ids.New(ids.Ticket)
 	}
-	return s.store.IssueTickets(ctx, tx, o, it, codes, tids)
+	return s.store.IssueTickets(ctx, tx, o, it, codes, tids, seats)
 }
 
 // MarkPaid moves buyerID's order from pending to paid inside tx, keeping only the card's
@@ -402,17 +455,25 @@ func (s *Service) claimed(ctx context.Context, q db.Q, o Order, err error) (Orde
 
 // Fulfil issues the tickets of an order MarkPaid just moved to paid in tx (so it runs at
 // most once per order): under the ticket type locks (order row first, then ticket types),
-// each line's held units move to sold and one ticket per unit is issued to the buyer.
+// each line's held units (and held seats) move to sold and one ticket per unit is issued to
+// the buyer, one per seat for a seated type.
 func (s *Service) Fulfil(ctx context.Context, tx db.Q, o Order) ([]Ticket, error) {
-	if _, err := s.lockTicketTypes(ctx, tx, o.EventID, linesOf(o.Items)); err != nil {
+	locked, err := s.lockTicketTypes(ctx, tx, o.EventID, linesOf(o.Items))
+	if err != nil {
 		return nil, err
 	}
 	tickets := []Ticket{}
 	for _, it := range o.Items {
+		var seats []string
+		if locked[it.TicketTypeID].Seated {
+			if seats, err = s.events.SellSeats(ctx, tx, it.TicketTypeID, o.ID, it.Quantity); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, it.Quantity, -it.Quantity); err != nil {
 			return nil, err
 		}
-		issued, err := s.issue(ctx, tx, o, it)
+		issued, err := s.issue(ctx, tx, o, it, seats)
 		if err != nil {
 			return nil, err
 		}
@@ -426,13 +487,17 @@ func (s *Service) Fulfil(ctx context.Context, tx db.Q, o Order) ([]Ticket, error
 // expires or is cancelled before it is paid, the redemption is released"). The caller has
 // already moved the order out of pending (expired or cancelled) in tx, with a conditional
 // UPDATE, so this runs at most once per order. Locks: order row (the caller), ticket types,
-// then the promo row.
+// then the promo row. Its seats are freed after that, still under the ticket type locks, so
+// Release can give each freed seat to the next person on the waitlist or leave it available.
 func (s *Service) ReleaseHeld(ctx context.Context, tx db.Q, o Order) error {
 	tts, err := s.lockTicketTypes(ctx, tx, o.EventID, linesOf(o.Items))
 	if err != nil {
 		return err
 	}
 	if err := s.promos.Release(ctx, tx, o.OrgID, o.ID); err != nil {
+		return err
+	}
+	if err := s.events.FreeOrderSeats(ctx, tx, o.ID); err != nil {
 		return err
 	}
 	for _, it := range o.Items {

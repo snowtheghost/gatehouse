@@ -2,7 +2,7 @@ package orders
 
 import (
 	"errors"
-	"slices"
+	"reflect"
 	"testing"
 	"time"
 
@@ -10,6 +10,9 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/clock"
 )
+
+// qty is a line sent with a quantity.
+func qty(id string, n int) LineIn { return LineIn{TicketTypeID: id, Quantity: &n} }
 
 func code(err error) string {
 	var ae *apperr.Error
@@ -25,18 +28,18 @@ func code(err error) string {
 // "Lines for the same ticket type are added together"; "Line order and how lines are split
 // don't make a body different."
 func TestMergeLinesSumsAndSorts(t *testing.T) {
-	a, err := MergeLines([]Line{{"tt_b", 1}, {"tt_a", 3}, {"tt_b", 2}})
+	a, err := MergeLines([]LineIn{qty("tt_b", 1), qty("tt_a", 3), qty("tt_b", 2)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := MergeLines([]Line{{"tt_a", 1}, {"tt_b", 3}, {"tt_a", 2}})
-	if !slices.Equal(a, []Line{{"tt_a", 3}, {"tt_b", 3}}) || !slices.Equal(a, b) {
+	b, _ := MergeLines([]LineIn{qty("tt_a", 1), qty("tt_b", 3), qty("tt_a", 2)})
+	if !reflect.DeepEqual(a, []Line{{"tt_a", 3, nil}, {"tt_b", 3, nil}}) || !reflect.DeepEqual(a, b) {
 		t.Fatalf("merged %v and %v", a, b)
 	}
 }
 
 func TestMergeLinesRejectsBadLines(t *testing.T) {
-	for _, lines := range [][]Line{nil, {}, {{"tt_a", 0}}, {{"tt_a", -1}}, {{"", 1}}, {{"tt_a", 1}, {"tt_b", 0}}} {
+	for _, lines := range [][]LineIn{nil, {}, {qty("tt_a", 0)}, {qty("tt_a", -1)}, {qty("", 1)}, {qty("tt_a", 1), qty("tt_b", 0)}} {
 		if _, err := MergeLines(lines); code(err) != apperr.Validation {
 			t.Errorf("%v: got %v", lines, err)
 		}
@@ -46,7 +49,7 @@ func TestMergeLinesRejectsBadLines(t *testing.T) {
 // Huge quantities can't overflow the sum into something that passes max_per_order.
 func TestMergeLinesCapsHugeQuantities(t *testing.T) {
 	huge := int(^uint(0) >> 1)
-	got, err := MergeLines([]Line{{"tt_a", huge}, {"tt_a", huge}, {"tt_a", 1}})
+	got, err := MergeLines([]LineIn{qty("tt_a", huge), qty("tt_a", huge), qty("tt_a", 1)})
 	if err != nil || got[0].Quantity != lineCap {
 		t.Fatalf("got %v %v", got, err)
 	}
@@ -65,10 +68,10 @@ func TestCheckLines(t *testing.T) {
 		lines []Line
 		want  string
 	}{
-		{[]Line{{"tt_a", 4}}, ""},
-		{[]Line{{"tt_a", 5}}, apperr.MaxPerOrderExceeded},
-		{[]Line{{"tt_missing", 1}}, apperr.Validation},
-		{[]Line{{"tt_x", 1}}, apperr.Validation}, // another event's ticket type
+		{[]Line{{"tt_a", 4, nil}}, ""},
+		{[]Line{{"tt_a", 5, nil}}, apperr.MaxPerOrderExceeded},
+		{[]Line{{"tt_missing", 1, nil}}, apperr.Validation},
+		{[]Line{{"tt_x", 1, nil}}, apperr.Validation}, // another event's ticket type
 	}
 	for _, c := range cases {
 		if got := code(CheckLines("evt_1", c.lines, tts)); got != c.want {
@@ -120,10 +123,10 @@ func TestCheckOnSaleAndRemaining(t *testing.T) {
 		lines          []Line
 		onSale, remain string
 	}{
-		{[]Line{{"tt_a", 5}, {"tt_b", 1}}, "", ""},
-		{[]Line{{"tt_a", 5}, {"tt_b", 2}}, "", apperr.SoldOut},
-		{[]Line{{"tt_a", 6}}, "", apperr.SoldOut},
-		{[]Line{{"tt_a", 1}, {"tt_c", 1}}, apperr.SalesClosed, apperr.SoldOut},
+		{[]Line{{"tt_a", 5, nil}, {"tt_b", 1, nil}}, "", ""},
+		{[]Line{{"tt_a", 5, nil}, {"tt_b", 2, nil}}, "", apperr.SoldOut},
+		{[]Line{{"tt_a", 6, nil}}, "", apperr.SoldOut},
+		{[]Line{{"tt_a", 1, nil}, {"tt_c", 1, nil}}, apperr.SalesClosed, apperr.SoldOut},
 	}
 	for _, c := range cases {
 		if got := code(CheckOnSale(c.lines, tts, start, now)); got != c.onSale {
@@ -140,14 +143,14 @@ func TestCheckOnSaleAndRemaining(t *testing.T) {
 func TestNewOrderPricesAndHolds(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 	tts := map[string]events.TicketType{"tt_a": {ID: "tt_a", PriceCents: 2500}, "tt_free": {ID: "tt_free", PriceCents: 0}}
-	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2}, {"tt_free", 3}}, tts, nil, 0, now, 10*time.Minute)
+	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2, nil}, {"tt_free", 3, nil}}, tts, nil, 0, now, 10*time.Minute)
 	if o.Status != Pending || o.TotalCents != 5000 || o.ExpiresAt == nil || !o.ExpiresAt.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("pending: %+v", o)
 	}
-	if !slices.Equal(o.Items, []Item{{"tt_a", 2, 2500, 2500, 0, 0}, {"tt_free", 3, 0, 0, 0, 0}}) {
+	if !reflect.DeepEqual(o.Items, []Item{{"tt_a", 2, 2500, 2500, 0, 0, nil}, {"tt_free", 3, 0, 0, 0, 0, nil}}) {
 		t.Fatalf("items %+v", o.Items)
 	}
-	free := NewOrder("ord_2", "org_1", "evt_1", "usr_1", []Line{{"tt_free", 2}}, tts, nil, 0, now, 10*time.Minute)
+	free := NewOrder("ord_2", "org_1", "evt_1", "usr_1", []Line{{"tt_free", 2, nil}}, tts, nil, 0, now, 10*time.Minute)
 	if free.Status != Paid || free.TotalCents != 0 || free.ExpiresAt != nil {
 		t.Fatalf("free: %+v", free)
 	}
@@ -189,12 +192,12 @@ func TestNewOrderSumsPerTicketPrices(t *testing.T) {
 		"tt_a": {ID: "tt_a", PriceCents: 1250, FeeCents: 0},
 		"tt_b": {ID: "tt_b", PriceCents: 1000, FeeCents: 100},
 	}
-	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2}, {"tt_b", 1}}, tts, map[string]int64{"tt_b": 250}, 1300, now, time.Minute)
+	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2, nil}, {"tt_b", 1, nil}}, tts, map[string]int64{"tt_b": 250}, 1300, now, time.Minute)
 	got := [5]int64{o.SubtotalCents, o.DiscountCents, o.FeesCents, o.TaxCents, o.TotalCents}
 	if want := [5]int64{3500, 250, 100, 2*163 + 111, 3500 - 250 + 100 + 437}; got != want {
 		t.Fatalf("sums %v, want %v", got, want)
 	}
-	if !slices.Equal(o.Items, []Item{{"tt_a", 2, 1250, 1250, 0, 163}, {"tt_b", 1, 1000, 750, 100, 111}}) {
+	if !reflect.DeepEqual(o.Items, []Item{{"tt_a", 2, 1250, 1250, 0, 163, nil}, {"tt_b", 1, 1000, 750, 100, 111, nil}}) {
 		t.Fatalf("items %+v", o.Items)
 	}
 }
@@ -204,10 +207,10 @@ func TestNewOrderSumsPerTicketPrices(t *testing.T) {
 func TestNewOrderFreeOnlyAtTotalZero(t *testing.T) {
 	now := time.Now()
 	tts := map[string]events.TicketType{"tt_fee": {ID: "tt_fee", FeeCents: 100}, "tt_zero": {ID: "tt_zero"}}
-	if o := NewOrder("o1", "org", "evt", "usr", []Line{{"tt_fee", 1}}, tts, nil, 1000, now, time.Minute); o.Status != Pending || o.TotalCents != 110 {
+	if o := NewOrder("o1", "org", "evt", "usr", []Line{{"tt_fee", 1, nil}}, tts, nil, 1000, now, time.Minute); o.Status != Pending || o.TotalCents != 110 {
 		t.Fatalf("fee only: %+v", o)
 	}
-	if o := NewOrder("o2", "org", "evt", "usr", []Line{{"tt_zero", 3}}, tts, nil, 2500, now, time.Minute); o.Status != Paid || o.TotalCents != 0 {
+	if o := NewOrder("o2", "org", "evt", "usr", []Line{{"tt_zero", 3, nil}}, tts, nil, 2500, now, time.Minute); o.Status != Paid || o.TotalCents != 0 {
 		t.Fatalf("total 0: %+v", o)
 	}
 }
@@ -218,11 +221,11 @@ func TestNewOrderFreeOnlyAtTotalZero(t *testing.T) {
 func TestMayCommitAsyncOnlyForPendingHolds(t *testing.T) {
 	tts := map[string]events.TicketType{"tt_paid": {ID: "tt_paid", PriceCents: 500}, "tt_free": {ID: "tt_free", PriceCents: 0}}
 	now := time.Now()
-	hold := NewOrder("ord_a", "org_a", "evt_a", "usr_a", []Line{{"tt_paid", 2}}, tts, nil, 0, now, time.Minute)
+	hold := NewOrder("ord_a", "org_a", "evt_a", "usr_a", []Line{{"tt_paid", 2, nil}}, tts, nil, 0, now, time.Minute)
 	if hold.Status != Pending || !MayCommitAsync(hold) {
 		t.Fatalf("pending hold: status %s, async %v", hold.Status, MayCommitAsync(hold))
 	}
-	free := NewOrder("ord_b", "org_a", "evt_a", "usr_a", []Line{{"tt_free", 2}}, tts, nil, 0, now, time.Minute)
+	free := NewOrder("ord_b", "org_a", "evt_a", "usr_a", []Line{{"tt_free", 2, nil}}, tts, nil, 0, now, time.Minute)
 	if free.Status != Paid || MayCommitAsync(free) {
 		t.Fatalf("free order: status %s, async %v", free.Status, MayCommitAsync(free))
 	}
@@ -230,5 +233,82 @@ func TestMayCommitAsyncOnlyForPendingHolds(t *testing.T) {
 		if MayCommitAsync(Order{Status: s}) {
 			t.Fatalf("%s must commit synchronously", s)
 		}
+	}
+}
+
+// seats is a line sent with seats.
+func seats(id string, labels ...string) LineIn {
+	if labels == nil {
+		labels = []string{}
+	}
+	return LineIn{TicketTypeID: id, Seats: labels}
+}
+
+// Addendum B: seats are matched ignoring case and their order never matters (D25), so the
+// canonical line has them lower-cased and sorted; its quantity is their number.
+func TestMergeLinesSeats(t *testing.T) {
+	a, err := MergeLines([]LineIn{seats("tt_s", "B2", "a1"), qty("tt_q", 2), seats("tt_s", "C3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := MergeLines([]LineIn{seats("tt_s", "c3", "A1"), qty("tt_q", 2), seats("tt_s", "b2")})
+	want := []Line{{"tt_q", 2, nil}, {"tt_s", 3, []string{"a1", "b2", "c3"}}}
+	if !reflect.DeepEqual(a, want) || !reflect.DeepEqual(a, b) {
+		t.Fatalf("merged %v and %v", a, b)
+	}
+}
+
+// "Sending quantity for a seated type, seats for an unseated one, an unknown label, or the
+// same seat twice in one order returns 400 validation_error."
+func TestMergeLinesRejectsBadSeats(t *testing.T) {
+	one := 1
+	for name, lines := range map[string][]LineIn{
+		"both in a line":      {{TicketTypeID: "tt_s", Quantity: &one, Seats: []string{"A1"}}},
+		"empty seats":         {seats("tt_s")},
+		"same seat":           {seats("tt_s", "A1", "A1")},
+		"same seat any case":  {seats("tt_s", "A1", "a1")},
+		"same seat two lines": {seats("tt_s", "A1"), seats("tt_s", "a1")},
+		"seats then quantity": {seats("tt_s", "A1"), qty("tt_s", 1)},
+		"quantity then seats": {qty("tt_s", 1), seats("tt_s", "A1")},
+		"label that can't be": {seats("tt_s", "A 1")},
+		"label too long":      {seats("tt_s", "ABCDEFGHIJK")},
+		"neither":             {{TicketTypeID: "tt_s"}},
+	} {
+		if _, err := MergeLines(lines); code(err) != apperr.Validation {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	// The same label for two different ticket types is two different seats.
+	if _, err := MergeLines([]LineIn{seats("tt_a", "A1"), seats("tt_b", "A1")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckLinesSeated(t *testing.T) {
+	tts := map[string]events.TicketType{
+		"tt_s": {ID: "tt_s", EventID: "evt_1", MaxPerOrder: 2, Seated: true},
+		"tt_q": {ID: "tt_q", EventID: "evt_1", MaxPerOrder: 2},
+	}
+	for _, c := range []struct {
+		line Line
+		want string
+	}{
+		{Line{"tt_s", 2, []string{"a1", "a2"}}, ""},
+		{Line{"tt_s", 3, []string{"a1", "a2", "a3"}}, apperr.MaxPerOrderExceeded}, // max_per_order counts seats
+		{Line{"tt_s", 1, nil}, apperr.Validation},                                 // quantity on a seated type
+		{Line{"tt_q", 1, []string{"a1"}}, apperr.Validation},                      // seats on an unseated type
+		{Line{"tt_q", 2, nil}, ""},
+	} {
+		if got := code(CheckLines("evt_1", []Line{c.line}, tts)); got != c.want {
+			t.Errorf("%v: got %q want %q", c.line, got, c.want)
+		}
+	}
+}
+
+// A seated line is not sold_out: its seats are checked one by one (409 seat_unavailable).
+func TestCheckRemainingSkipsSeatedLines(t *testing.T) {
+	locked := map[string]events.TicketType{"tt_s": {ID: "tt_s", Remaining: 0, Seated: true}}
+	if err := CheckRemaining([]Line{{"tt_s", 1, []string{"a1"}}}, locked); err != nil {
+		t.Fatal(err)
 	}
 }

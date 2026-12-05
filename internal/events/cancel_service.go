@@ -103,7 +103,8 @@ func (s *Cancels) Cancel(ctx context.Context, orgID, eventID string) (Event, err
 //  7. cancel every pending order (status cancelled) and release the units they held; their
 //     promo code redemptions are released first (Addendum B: an order cancelled before it
 //     is paid releases its redemption), under the promo row locks, taken after the ticket
-//     types like everywhere else;
+//     types like everywhere else; then free every seat still taken (Addendum B: step 5
+//     freed the refunded ones);
 //  8. clear the waitlist;
 //  9. event.cancelled, last.
 func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, error) {
@@ -155,6 +156,9 @@ func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, err
 			return err
 		}
 		if err := s.releaseUnits(ctx, tx, tts, held, FromHeld); err != nil {
+			return err
+		}
+		if err := s.store.FreeSeats(ctx, tx, orgID, eventID); err != nil {
 			return err
 		}
 		if err := s.store.ClearWaitlist(ctx, tx, orgID, eventID); err != nil {

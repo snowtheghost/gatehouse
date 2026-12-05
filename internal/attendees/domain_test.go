@@ -151,12 +151,30 @@ func TestDefuse(t *testing.T) {
 
 func TestAttendeeRecord(t *testing.T) {
 	at := time.Date(2030, 1, 1, 5, 6, 7, 891000000, time.FixedZone("x", -5*3600))
-	a := Attendee{TicketID: "tkt_1", Email: "=a@x.io", Name: "-1", TicketType: "@VIP", Status: "checked_in", CheckedInAt: &at}
-	if got := fmt.Sprint(a.Record()); got != "[tkt_1 '=a@x.io '-1 '@VIP checked_in 2030-01-01T10:06:07.891Z]" {
+	seat := "-A1"
+	a := Attendee{TicketID: "tkt_1", Email: "=a@x.io", Name: "-1", TicketType: "@VIP", Seat: &seat, Status: "checked_in", CheckedInAt: &at}
+	if got := fmt.Sprint(a.Record()); got != "[tkt_1 '=a@x.io '-1 '@VIP '-A1 checked_in 2030-01-01T10:06:07.891Z]" {
 		t.Fatalf("record %s", got)
 	}
-	a.CheckedInAt = nil
-	if got := a.Record()[5]; got != "" {
-		t.Fatalf("checked_in_at %q, want empty", got)
+	a.CheckedInAt, a.Seat = nil, nil
+	if got := a.Record(); got[6] != "" || got[4] != "" {
+		t.Fatalf("checked_in_at %q and seat %q, want empty", got[6], got[4])
+	}
+}
+
+// Addendum B: "The export gains a seat column after ticket_type."
+func TestExportHeaderHasSeatAfterTicketType(t *testing.T) {
+	if got := fmt.Sprint(ExportHeader); got != "[ticket_id email name ticket_type seat status checked_in_at]" {
+		t.Fatalf("header %s", got)
+	}
+}
+
+// Addendum B: "CSV import: rows for a seated ticket type are invalid and reported in errors."
+func TestPlanImportRefusesSeatedRows(t *testing.T) {
+	types := []TicketType{{ID: "tt_g", Name: "General", Remaining: 5}, {ID: "tt_s", Name: "Seated", Remaining: 5, Seated: true}}
+	rows := []ImportRow{{1, "a@x.io", "A", "General"}, {2, "b@x.io", "B", "Seated"}}
+	comps, need, errs, err := PlanImport(rows, types)
+	if err != nil || len(comps) != 1 || comps[0].TicketTypeID != "tt_g" || need["tt_s"] != 0 || len(errs) != 1 || errs[0].Row != 2 {
+		t.Fatalf("comps %v need %v errs %v err %v", comps, need, errs, err)
 	}
 }

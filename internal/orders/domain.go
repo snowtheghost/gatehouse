@@ -54,12 +54,13 @@ type Order struct {
 // created; the Unit*Cents below it are what each of its tickets costs (PriceTicket), captured
 // then and copied onto the tickets issued at payment, so they never change afterwards.
 type Item struct {
-	TicketTypeID       string `json:"ticket_type_id"`
-	Quantity           int    `json:"quantity"`
-	UnitPriceCents     int64  `json:"unit_price_cents"`
-	UnitPricePaidCents int64  `json:"-"`
-	UnitFeeCents       int64  `json:"-"`
-	UnitTaxCents       int64  `json:"-"`
+	TicketTypeID       string   `json:"ticket_type_id"`
+	Quantity           int      `json:"quantity"`
+	UnitPriceCents     int64    `json:"unit_price_cents"`
+	UnitPricePaidCents int64    `json:"-"`
+	UnitFeeCents       int64    `json:"-"`
+	UnitTaxCents       int64    `json:"-"`
+	Seats              []string `json:"-"` // at create only: the seats asked for (Line.Seats); the seats table keeps them
 }
 
 // TicketPrice is what one ticket costs (Addendum B "What a ticket costs").
@@ -97,6 +98,7 @@ type Ticket struct {
 	FeeCents       int64       `json:"fee_cents"`
 	TaxCents       int64       `json:"tax_cents"`
 	RefundedCents  int64       `json:"refunded_cents"` // 0 until it is void (D27)
+	Seat           *string     `json:"seat"`           // the seat label as created; null for unseated ticket types (Addendum B)
 	CheckedInAt    *clock.Time `json:"checked_in_at"`
 	TransferCount  int         `json:"transfer_count"` // Addendum B: times it changed hands, 0 to 3
 	CreatedAt      clock.Time  `json:"created_at"`
@@ -120,11 +122,27 @@ type Access struct {
 
 // The rules for creating an order (spec "Creating an order"). No SQL, no HTTP.
 
-// Line is one requested order line: {ticket_type_id, quantity}.
-type Line struct {
-	TicketTypeID string `json:"ticket_type_id"`
-	Quantity     int    `json:"quantity"`
+// LineIn is one order line as sent: {ticket_type_id, quantity}, or for a seated ticket type
+// {ticket_type_id, seats} (Addendum B). Quantity is a pointer and Seats a slice that is nil
+// when absent, so "sent" and "not sent" stay apart; null counts as not sent.
+type LineIn struct {
+	TicketTypeID string   `json:"ticket_type_id"`
+	Quantity     *int     `json:"quantity"`
+	Seats        []string `json:"seats"`
 }
+
+// Line is one canonical order line: Quantity units of a ticket type, or for a seated type its
+// Seats (SeatKey labels, sorted, distinct) with Quantity their number. It is the idempotency
+// body, so seat order and case never make two requests different (D25); an unseated line
+// hashes exactly as before seats existed.
+type Line struct {
+	TicketTypeID string   `json:"ticket_type_id"`
+	Quantity     int      `json:"quantity"`
+	Seats        []string `json:"seats,omitempty"`
+}
+
+// Seated reports whether the line asks for seats.
+func (l Line) Seated() bool { return len(l.Seats) > 0 }
 
 // lineCap bounds a summed line so adding lines up can never overflow. It is above every
 // max_per_order (1 to 1,000), so a capped line still fails with max_per_order_exceeded.
@@ -133,36 +151,83 @@ const lineCap = 1_000_000
 // MergeLines checks the requested lines and returns the canonical request: lines for the
 // same ticket type added together, sorted by ticket type id (so line order and splitting
 // never make two requests different). It needs at least one line, each with a non-empty
-// ticket type id and a positive quantity (400 validation_error otherwise).
-func MergeLines(lines []Line) ([]Line, error) {
+// ticket type id and either a positive quantity or a non-empty list of seats, never both
+// (400 validation_error otherwise). Seats are matched ignoring case, so a seat named twice
+// in the order, in any case or in two lines, is 400 ("the same seat twice in one order"); a
+// label that could never exist is 400 like any unknown label. Whether the ticket type is
+// seated is CheckLines' job, once it is loaded.
+func MergeLines(lines []LineIn) ([]Line, error) {
 	if len(lines) == 0 {
 		return nil, apperr.Invalid("items must have at least one line")
 	}
-	sum := map[string]int{}
+	byTT := map[string]*Line{}
+	byQty := map[string]bool{}
+	seen := map[[2]string]bool{}
 	for _, l := range lines {
 		if l.TicketTypeID == "" {
 			return nil, apperr.Invalid("ticket_type_id is required")
 		}
-		if l.Quantity < 1 {
-			return nil, apperr.Invalid("quantity must be a positive integer")
+		m := byTT[l.TicketTypeID]
+		if m == nil {
+			m = &Line{TicketTypeID: l.TicketTypeID}
+			byTT[l.TicketTypeID] = m
 		}
-		sum[l.TicketTypeID] = min(sum[l.TicketTypeID]+min(l.Quantity, lineCap), lineCap)
+		switch {
+		case l.Seats != nil && l.Quantity != nil:
+			return nil, apperr.Invalid("a line sends either quantity or seats, not both")
+		case l.Seats != nil:
+			if len(l.Seats) == 0 {
+				return nil, apperr.Invalid("seats must list at least one seat")
+			}
+			for _, label := range l.Seats {
+				if !events.ValidSeatLabel(label) {
+					return nil, apperr.Invalid("unknown seat label for this ticket type")
+				}
+				k := [2]string{l.TicketTypeID, events.SeatKey(label)}
+				if seen[k] {
+					return nil, apperr.Invalid("seat %s is asked for twice in this order", label)
+				}
+				seen[k] = true
+				m.Seats = append(m.Seats, k[1])
+			}
+			m.Quantity = len(m.Seats)
+		case l.Quantity != nil:
+			if *l.Quantity < 1 {
+				return nil, apperr.Invalid("quantity must be a positive integer")
+			}
+			byQty[l.TicketTypeID] = true
+			m.Quantity = min(m.Quantity+min(*l.Quantity, lineCap), lineCap)
+		default:
+			return nil, apperr.Invalid("quantity is required (seats for a seated ticket type)")
+		}
+		if byQty[l.TicketTypeID] && m.Seated() {
+			return nil, apperr.Invalid("a ticket type is ordered either by quantity or by seats, not both")
+		}
 	}
-	out := make([]Line, 0, len(sum))
-	for id, q := range sum {
-		out = append(out, Line{TicketTypeID: id, Quantity: q})
+	out := make([]Line, 0, len(byTT))
+	for _, m := range byTT {
+		slices.Sort(m.Seats)
+		out = append(out, *m)
 	}
 	slices.SortFunc(out, func(a, b Line) int { return strings.Compare(a.TicketTypeID, b.TicketTypeID) })
 	return out, nil
 }
 
 // CheckLines is the 400 step, run on the locked ticket types (by id): every line must be a
-// ticket type of eventID and within its max_per_order.
+// ticket type of eventID, send seats exactly when that type is seated ("Sending quantity for
+// a seated type, seats for an unseated one ... returns 400"), and stay within its
+// max_per_order, which counts seats. Whether each seat exists is checked next, in the store.
 func CheckLines(eventID string, lines []Line, tts map[string]events.TicketType) error {
 	for _, l := range lines {
 		tt, ok := tts[l.TicketTypeID]
 		if !ok || tt.EventID != eventID {
 			return apperr.Invalid("ticket_type_id is not a ticket type of this event")
+		}
+		if tt.Seated && !l.Seated() {
+			return apperr.Invalid("this ticket type is seated: send seats instead of quantity")
+		}
+		if !tt.Seated && l.Seated() {
+			return apperr.Invalid("this ticket type is not seated: send quantity instead of seats")
 		}
 		if l.Quantity > tt.MaxPerOrder {
 			return apperr.New(apperr.MaxPerOrderExceeded, "at most %d tickets of this type per order", tt.MaxPerOrder)
@@ -213,12 +278,16 @@ func CheckOnSale(lines []Line, tts map[string]events.TicketType, eventStart, now
 	return nil
 }
 
-// CheckRemaining is the last 409 step, run on the LOCKED ticket types: every line needs at
-// most its ticket type's remaining, else 409 sold_out and nothing is held (all or nothing).
-// remaining already excludes units promoted to the waitlist (waitlist.Release keeps them
-// held), so it is exactly what is on public sale.
+// CheckRemaining is the 409 sold_out step, run on the LOCKED ticket types: every unseated
+// line needs at most its ticket type's remaining, else 409 sold_out and nothing is held (all
+// or nothing). remaining already excludes units promoted to the waitlist (waitlist.Release
+// keeps them held), so it is exactly what is on public sale. A seated line is checked seat by
+// seat when its seats are held, after this: any taken seat is 409 seat_unavailable.
 func CheckRemaining(lines []Line, locked map[string]events.TicketType) error {
 	for _, l := range lines {
+		if l.Seated() {
+			continue
+		}
 		if locked[l.TicketTypeID].Remaining < l.Quantity {
 			return apperr.New(apperr.SoldOut, "not enough tickets left")
 		}
@@ -246,7 +315,7 @@ func NewOrder(id, orgID, eventID, buyerID string, lines []Line, tts map[string]e
 		tt := tts[l.TicketTypeID]
 		p := PriceTicket(tt.PriceCents, discounts[tt.ID], tt.FeeCents, taxBps)
 		o.Items[i] = Item{TicketTypeID: l.TicketTypeID, Quantity: l.Quantity, UnitPriceCents: tt.PriceCents,
-			UnitPricePaidCents: p.PricePaid, UnitFeeCents: p.Fee, UnitTaxCents: p.Tax}
+			UnitPricePaidCents: p.PricePaid, UnitFeeCents: p.Fee, UnitTaxCents: p.Tax, Seats: l.Seats}
 		n := int64(l.Quantity)
 		o.SubtotalCents += n * tt.PriceCents
 		o.DiscountCents += n * (tt.PriceCents - p.PricePaid)
