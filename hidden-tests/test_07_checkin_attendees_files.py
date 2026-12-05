@@ -199,6 +199,19 @@ class Cover(Case):
         w = world()
         self.err(self.put(w, w["otok"], png(extra=5_300_000)), 413, "payload_too_large")
 
+    def test_body_must_be_multipart_with_a_file_field(self):
+        # D7: the route takes multipart/form-data with a `file` field; anything else is invalid input
+        w = world()
+        r = call("PUT", ev(w, "/cover"), w["otok"], raw=png(), headers={"Content-Type": "image/png"})
+        self.err(r, 400, "validation_error")
+        r = call("PUT", ev(w, "/cover"), w["otok"], raw=png(), headers={"Content-Type": "application/octet-stream"})
+        self.err(r, 400, "validation_error")
+        r = call("PUT", ev(w, "/cover"), w["otok"], {"file": "x"})
+        self.err(r, 400, "validation_error")
+        body, h = multipart("picture", "c.png", png(), "image/png")   # multipart, but no `file` field
+        self.err(call("PUT", ev(w, "/cover"), w["otok"], raw=body, headers=h), 400, "validation_error")
+        self.err(call("GET", "/api/events/%s/cover" % w["event"]["id"]), 404, "not_found")  # nothing was stored
+
     def test_cover_visibility_and_roles(self):
         owner, otok = register()
         org = make_org(otok)
