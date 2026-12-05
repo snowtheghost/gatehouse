@@ -6,7 +6,7 @@ import io
 import re
 import sys
 import uuid
-from gh import call as _call, register, add_member, world, order, buy, email, uniq, items_of, multipart
+from gh import three, call as _call, register, add_member, world, order, buy, email, uniq, items_of, multipart
 
 CODES = {400: {"validation_error", "invalid_local_time", "invalid_card", "max_per_order_exceeded", "unsupported_media_type"},
          401: {"unauthenticated"}, 402: {"payment_declined"}, 403: {"forbidden"}, 404: {"not_found"},
@@ -83,7 +83,7 @@ check("an order that is not paid: 409 invalid_order_state (D9)", st(refund(w["ot
 L0 = ledger(w).json
 
 print("## Refunds: what a refund does")
-check("before any refund the ledger has one payment entry for the order total, gross 2100, refunded 0, net 2100", [(e["type"], e["amount_cents"]) for e in L0["items"]] == [("payment", 2100)] and L0["summary"] == {"gross_cents": 2100, "refunded_cents": 0, "net_cents": 2100}, L0)
+check("before any refund the ledger has one payment entry for the order total, gross 2100, refunded 0, net 2100", [(e["type"], e["amount_cents"]) for e in L0["items"]] == [("payment", 2100)] and three(L0["summary"]) == {"gross_cents": 2100, "refunded_cents": 0, "net_cents": 2100}, L0)
 key = str(uuid.uuid4())
 r = refund(w["otok"], w, o["id"], [ids[0]], key)
 rf = r.json.get("refund", {}) if r.status == 201 else {}
@@ -96,7 +96,7 @@ check("its inventory is released: remaining 16 -> 17", remaining(w) == 17, remai
 r2 = refund(w["otok"], w, o["id"], [ids[0]], key)
 check("the same key again: the original response, same status", r2.status == 201 and r2.raw == r.raw, d(r2)[:120])
 L1 = ledger(w).json
-check("...and it never refunds twice: one refund entry of 700, refunded 700, gross unchanged, net 1400", [(e["type"], e["amount_cents"]) for e in L1["items"]] == [("payment", 2100), ("refund", 700)] and L1["summary"] == {"gross_cents": 2100, "refunded_cents": 700, "net_cents": 1400} and remaining(w) == 17, L1)
+check("...and it never refunds twice: one refund entry of 700, refunded 700, gross unchanged, net 1400", [(e["type"], e["amount_cents"]) for e in L1["items"]] == [("payment", 2100), ("refund", 700)] and three(L1["summary"]) == {"gross_cents": 2100, "refunded_cents": 700, "net_cents": 1400} and remaining(w) == 17, L1)
 check("the same key with other tickets: 409 idempotency_conflict", st(refund(w["otok"], w, o["id"], [ids[1]], key), 409, "idempotency_conflict"))
 check("a ticket that is already void: 409 already_refunded", st(refund(w["otok"], w, o["id"], [ids[0]]), 409, "already_refunded"))
 check("one void and one valid: 409 already_refunded, and nothing is refunded", st(refund(w["otok"], w, o["id"], [ids[0], ids[1]]), 409, "already_refunded") and ledger(w).json["summary"]["refunded_cents"] == 700)
@@ -119,7 +119,7 @@ print("## Ledger")
 L = ledger(w).json
 check("GET ledger: 200 {items, next_cursor, summary}", set(L) == {"items", "next_cursor", "summary"}, sorted(L))
 check("entries carry type, amount_cents, the order, and created_at with Z; oldest first", [(e["type"], e["amount_cents"]) for e in L["items"]] == [("payment", 2100), ("refund", 700), ("refund", 700), ("payment", 1400), ("refund", 1400)] and all(Z.match(str(e.get("created_at"))) and e.get("order_id") in (o["id"], o2["id"]) for e in L["items"]), [(e["type"], e["amount_cents"]) for e in L["items"]])
-check("summary: gross = every order ever paid (3500), refunded = every voided ticket's price (2800), net = gross - refunded", L["summary"] == {"gross_cents": 3500, "refunded_cents": 2800, "net_cents": 700}, L["summary"])
+check("summary: gross = every order ever paid (3500), refunded = every voided ticket's price (2800), net = gross - refunded", three(L["summary"]) == {"gross_cents": 3500, "refunded_cents": 2800, "net_cents": 700}, L["summary"])
 p1 = ledger(w, "?limit=2").json
 p2 = ledger(w, "?limit=2&cursor=" + (p1["next_cursor"] or "x")).json
 check("the summary covers the whole org on every page", len(p1["items"]) == 2 and isinstance(p1["next_cursor"], str) and p1["summary"] == L["summary"] and p2.get("summary") == L["summary"] and [e["id"] for e in p1["items"] + p2["items"]] == [e["id"] for e in L["items"][:4]], (p1["summary"], p2.get("summary")))
@@ -130,7 +130,7 @@ for m in ("PUT", "PATCH", "DELETE", "POST"):
     check("%s on the ledger changes nothing (got %d)" % (m, rr.status), rr.status in (404, 405) and ledger(w).json["summary"] == L["summary"], d(rr))
 fw = world(price_cents=0, quantity=1)
 fo, ftk = buy(btok, fw, 1)
-check("a free order writes no ledger entry", ledger(fw).json == {"items": [], "next_cursor": None, "summary": {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0}}, ledger(fw).json)
+check("a free order writes no ledger entry", (lambda j: j["items"] == [] and j["next_cursor"] is None and three(j["summary"]) == {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0})(ledger(fw).json), ledger(fw).json)
 body, h = multipart("file", "a.csv", ("email,name,ticket_type\ncomp-%s@example.com,Comp,General\n" % uniq("")).encode(), "text/csv")
 imp = call("POST", "/api/orgs/%s/events/%s/attendees/import" % (w["org"]["id"], w["event"]["id"]), w["otok"], raw=body, headers=h)
 check("a CSV import writes no ledger entry", imp.status == 200 and imp.json.get("imported") == 1 and ledger(w).json["summary"] == L["summary"], d(imp))
@@ -145,7 +145,7 @@ check("refund on a sold-out FREE ticket type: 201 amount 0, and the first in lin
 at = items_of(call("GET", "/api/me/tickets", a))
 check("...with its ticket issued, and they are off the waitlist", len(at) == 1 and at[0]["status"] == "valid" and st(call("GET", wl + "/me", a), 404, "not_found") and call("GET", wl + "/me", b).json == {"position": 1}, at)
 Lf = ledger(fw).json
-check("the refund of a free ticket writes one refund entry of 0 and no payment entry; the summary stays 0 (D10)", [(e["type"], e["amount_cents"]) for e in Lf["items"]] == [("refund", 0)] and Lf["summary"] == {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0}, Lf)
+check("the refund of a free ticket writes one refund entry of 0 and no payment entry; the summary stays 0 (D10)", [(e["type"], e["amount_cents"]) for e in Lf["items"]] == [("refund", 0)] and three(Lf["summary"]) == {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0}, Lf)
 pw = world(quantity=2, price_cents=500)
 o3, tk3 = buy(btok, pw, 2)
 wl3 = "/api/events/%s/ticket-types/%s/waitlist" % (pw["event"]["id"], pw["tt"]["id"])
