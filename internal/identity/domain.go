@@ -28,7 +28,7 @@ const (
 	MaxNameChars     = 200
 	TokenTTL         = 24 * time.Hour
 	LoginWindow      = 60 * time.Second
-	MaxLoginFailures = 10 // the 11th attempt inside the window gets 429
+	MaxLoginFailures = 10 // more than this many failures inside the window gets 429 (D5)
 )
 
 // NewRegistration validates and normalises a registration. Email and name are trimmed;

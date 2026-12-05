@@ -59,8 +59,8 @@ func (s *Service) Register(ctx context.Context, email, password, name string) (U
 }
 
 // Login checks credentials under a per-email lock. More than MaxLoginFailures failures
-// in LoginWindow gives 429 even with the right password; unknown email and wrong password
-// give the same 401 after the same amount of work.
+// in LoginWindow, counting this attempt if it fails, gives 429 even with the right
+// password (D5); unknown email and wrong password give the same 401 after the same work.
 func (s *Service) Login(ctx context.Context, email, password string) (User, string, error) {
 	email, err := LoginInput(email, password)
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, stri
 	lower := strings.ToLower(email)
 	var u User
 	var token string
-	failed := false
+	failed, limited := false, false
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.store.LockLoginEmail(ctx, tx, lower); err != nil {
 			return err
@@ -78,7 +78,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, stri
 		if err != nil {
 			return err
 		}
-		if n >= MaxLoginFailures {
+		if n > MaxLoginFailures {
 			return ErrRateLimited()
 		}
 		found, hash, err := s.store.CredentialsByEmail(ctx, tx, email)
@@ -90,7 +90,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, stri
 			hash = s.dummyHash
 		}
 		if ok := VerifyPassword(password, hash); !ok || !known {
-			failed = true
+			failed, limited = true, n+1 > MaxLoginFailures
 			return s.store.RecordFailure(ctx, tx, lower) // committed: the failure counts
 		}
 		u, token = found, ids.Token()
@@ -98,6 +98,9 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, stri
 	})
 	if err != nil {
 		return User{}, "", err
+	}
+	if limited {
+		return User{}, "", ErrRateLimited()
 	}
 	if failed {
 		return User{}, "", ErrLoginFailed()
