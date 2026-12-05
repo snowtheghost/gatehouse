@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 11:29 AM**
+**Last updated: 11:32 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -93,14 +93,14 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 8 | Event cancel cascade | Junior | | after 6, 7 |
 | 9 | Check-in, attendee list with `?q=` | Junior | | building since 11:17 |
 | 10 | CSV import and export, safe for Excel | Junior | | building since 11:17 |
-| 11 | Cover images | Junior | | building since 11:17 |
+| 11 | Cover images | Junior | #9 | **merged 11:30** on Wren\'s read of the diff; its hidden tests need piece 3\'s event routes before they can run |
 | 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | building since 11:17 |
 | 13 | Load seed, p95 run, indexes | Junior | | last |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), ten files, 131 tests | Wren | | written; hardening as pieces land |
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D4 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids).
+See `DECISIONS.md` (D1 to D7 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, raw cover bodies).
 
 ## Addenda
 (none yet)
