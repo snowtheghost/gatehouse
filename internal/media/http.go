@@ -48,29 +48,38 @@ func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	}))
 }
 
-// readFile returns the first `file` part of a multipart/form-data body, read up to
-// MaxBytes+1 bytes so Detect can tell an oversized file (413) without reading all of it.
+// readFile returns the uploaded file, read up to MaxBytes+1 bytes so Detect can tell an
+// oversized file (413) without reading all of it. A multipart/form-data body gives its
+// first `file` part; any other body is the file itself. Either way the declared types and
+// the filename are ignored: Detect judges the bytes.
 func readFile(c *httpx.Ctx) ([]byte, error) {
-	const want = "body must be multipart/form-data with a file field"
+	body := http.MaxBytesReader(c.W, c.R.Body, maxBody)
 	mt, params, err := mime.ParseMediaType(c.R.Header.Get("Content-Type"))
-	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
+	if err != nil || mt != "multipart/form-data" {
+		return readCapped(body)
+	}
+	const want = "multipart body must have a file field"
+	if params["boundary"] == "" {
 		return nil, apperr.Invalid(want)
 	}
-	mr := multipart.NewReader(http.MaxBytesReader(c.W, c.R.Body, maxBody), params["boundary"])
+	mr := multipart.NewReader(body, params["boundary"])
 	for {
 		part, err := mr.NextPart()
 		if err != nil {
 			return nil, bodyErr(err, want)
 		}
-		if part.FormName() != "file" {
-			continue
+		if part.FormName() == "file" {
+			return readCapped(part)
 		}
-		data, err := io.ReadAll(io.LimitReader(part, MaxBytes+1))
-		if err != nil {
-			return nil, bodyErr(err, "file field is malformed")
-		}
-		return data, nil
 	}
+}
+
+func readCapped(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
+	if err != nil {
+		return nil, bodyErr(err, "file is malformed")
+	}
+	return data, nil
 }
 
 func bodyErr(err error, msg string) error {

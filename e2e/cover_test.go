@@ -253,13 +253,22 @@ func TestCoverUploadAccessAndErrorOrder(t *testing.T) {
 	expectErr(t, coverPut(t, w.base+"/api/orgs/"+w.org+"/events/evt_nope/cover", w.owner, "c.png", "image/png", coverPNG), 404, "not_found")
 	expectErr(t, coverGet(t, other), 404, "not_found") // the cross-org upload changed nothing
 
-	// 400 for a body that is not multipart with a file field.
-	expectErr(t, coverRawPut(t, w.path(), w.owner, "application/json", notMultipart), 400, "validation_error")
+	// A multipart body without a usable file field is 400 validation_error.
 	expectErr(t, coverRawPut(t, w.path(), w.owner, "multipart/form-data", notMultipart), 400, "validation_error")
-	expectErr(t, coverRawPut(t, w.path(), w.owner, "", nil), 400, "validation_error")
 	body, mct := coverMultipart("image", "c.png", "image/png", coverPNG)
 	expectErr(t, coverRawPut(t, w.path(), w.owner, mct, body), 400, "validation_error")
 	expectErr(t, coverRawPut(t, w.path(), w.owner, mct, body[:len(body)/2]), 400, "validation_error")
+
+	// Any other body is the file itself, judged by its bytes alone.
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "application/json", notMultipart), 400, "unsupported_media_type")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "", nil), 400, "unsupported_media_type")
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/png", []byte("GIF89a")), 400, "unsupported_media_type")
+	if r := coverRawPut(t, w.path(), w.owner, "application/octet-stream", coverPNG); r.Status != 200 {
+		t.Fatalf("raw PNG body: %d %s", r.Status, r.Body)
+	}
+	coverExpect(t, w, "image/png", coverPNG)
+	big := append(bytes.Clone(coverPNG), make([]byte, coverMax)...)
+	expectErr(t, coverRawPut(t, w.path(), w.owner, "image/png", big), 413, "payload_too_large")
 
 	// Staff may upload.
 	if r := coverPut(t, w.path(), staff, "c.jpg", "image/jpeg", coverJPEG); r.Status != 200 {
