@@ -1,19 +1,36 @@
 package httpx
 
 import (
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 // Wrap adds the outer middleware to the whole router, outermost first:
-// logging (one line per request), panic recovery (500 JSON, the process keeps running),
-// security headers, and a guard that refuses NUL bytes or invalid UTF-8 in the path or
-// query with 400 before any handler (and any SQL) sees them.
+// logging (one line per request), draining unread request bodies, panic recovery
+// (500 JSON, the process keeps running), security headers, and a guard that refuses NUL
+// bytes or invalid UTF-8 in the path or query with 400 before any handler (and any SQL)
+// sees them.
 func Wrap(h http.Handler) http.Handler {
-	return logRequests(recoverPanics(headers(guardInput(h))))
+	return logRequests(drainBody(recoverPanics(headers(guardInput(h)))))
+}
+
+// maxDrain bounds how much of an unread request body the server reads and discards.
+const maxDrain = 16 << 20
+
+// drainBody reads and discards whatever the handler left of the request body (up to
+// maxDrain). Without it, a response sent before the body was read (401, 404, or 413 at
+// the decode cap) closes the connection mid-upload, and a client that sends the whole
+// body before reading gets a connection reset instead of the 4xx.
+func drainBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxDrain))
+	})
 }
 
 // NotFoundHandler answers every unknown route with 404 JSON.
@@ -88,7 +105,12 @@ func guardInput(next http.Handler) http.Handler {
 			WriteErrorCode(w, http.StatusBadRequest, "validation_error", "invalid characters in path")
 			return
 		}
-		for k, vs := range r.URL.Query() {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil { // URL.Query() would silently drop the bad pair (e.g. ?cursor=%zz)
+			WriteErrorCode(w, http.StatusBadRequest, "validation_error", "malformed query string")
+			return
+		}
+		for k, vs := range query {
 			if bad(k) {
 				WriteErrorCode(w, http.StatusBadRequest, "validation_error", "invalid characters in query")
 				return
