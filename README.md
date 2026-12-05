@@ -85,6 +85,7 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 |---|---|
 | `HARNESS.md` | The harness: who did what, how, and where the harness files live |
 | `DECISIONS.md` | Every call made where the spec is silent |
+| `SECURITY.md` | Where each security control lives in the code, and the known limits |
 | `LIVE.md` | The live state of the build during the event |
 | `docs/SPEC.md` | The spec as released |
 | `docs/SPEC-CHECKLIST.md` | Every rule, its piece, its test, its state |

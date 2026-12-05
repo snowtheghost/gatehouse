@@ -1,0 +1,86 @@
+# Security map
+
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 11:56 AM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+
+Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
+
+## Who can touch what
+
+| Control | Where | How |
+|---|---|---|
+| Error order 401, 404, 403, 400, 409, the same on every route | `internal/platform/httpx/pipeline.go`, `Org`, `Authed`, `Public` | Every route is registered through one of these three wrappers. `Org` authenticates, then looks up the org and the caller's membership (one 404 for "no such org" and "not a member"), then loads the path objects through loaders scoped to that org, then checks the role, and only then runs the handler that reads the body |
+| Tenant isolation (T2) | every `store_pg.go` | Queries on tenant data take the org id as a bound parameter in the `WHERE` clause: for example `EventInOrg` and `UpdateTicketType` in `internal/events/store_pg.go`, `CheckIn` in `internal/checkin/store_pg.go`, every query in `internal/webhooks/store_pg.go`. An object named under the wrong org is not found; nothing is fetched first and checked afterwards |
+| Last owner | `internal/orgs/service.go`, `checkOwnerRemains` | Locks the org's owner rows, then the target row, always in that order, and applies the rule to the locked rows |
+
+## Accounts and sessions
+
+| Control | Where | How |
+|---|---|---|
+| Password storage | `internal/identity/password.go` | argon2id, 19 MiB, 2 passes, 16 byte random salt, compared in constant time |
+| Session tokens | `internal/platform/ids/ids.go` `Token`; `internal/identity/service.go` `HashToken`; table `sessions` | 32 bytes from `crypto/rand`. Only the SHA-256 is stored. Each row has `expires_at` (24 hours) and `revoked_at` (logout) |
+| Login does not reveal which emails exist (T8) | `internal/identity/service.go`, `Login` | An unknown email is verified against a dummy hash, so it costs the same work and returns the same body |
+| Login rate limit (T11) | `internal/identity/service.go`, `Login`; `MaxLoginFailures` in `domain.go` | Failures are counted per email under a per-email lock inside a transaction that commits, so they count even when the request fails. Decision D5 fixes the boundary |
+| User objects carry no secrets (T16) | `internal/identity/domain.go` | The response type has only id, email, name and created_at |
+| Ids cannot be guessed | `internal/platform/ids/ids.go`, `New`, `TicketCode` | 128 bits from `crypto/rand`, with a type prefix. Ordering uses a separate `seq` column that never leaves the server as an id |
+
+## Money and inventory
+
+| Control | Where | How |
+|---|---|---|
+| No overselling (T20) | `internal/events/store_pg.go`, `LockTicketTypes`, `AddCounters`; migration `0001_p1_schema.sql`, `ticket_types_no_oversell` | Counters change only under `FOR UPDATE` on the ticket type row, rows are locked in ascending id order, and `CHECK (sold + held <= quantity)` is the last line of defence |
+| Append-only ledger (T3) | migration `0001_p1_schema.sql`, `ledger_no_update_delete`, `ledger_no_truncate` | Database triggers reject every update, delete and truncate |
+| Idempotency keys | `internal/platform/idem/idem.go`, `Begin`, `Save` | The key is claimed with a unique insert inside the caller's transaction; a different request under the same key is `409 idempotency_conflict`; a failed request rolls its key back |
+| Check-in happens once | `internal/checkin/store_pg.go`, `CheckIn` | One conditional update scoped to org, event and code, `WHERE status = 'valid'` |
+
+Orders, payments, refunds and event cancellation are not on main yet. Their rows are added here when they land.
+
+## Input and output
+
+| Control | Where | How |
+|---|---|---|
+| Malformed input never becomes a 500 (T18) | `internal/platform/httpx/middleware.go`, `guardInput`, `recoverPanics`; `decode.go`, `DecodeJSON` | NUL bytes and invalid UTF-8 in the path or query are refused before any handler; JSON bodies are capped at 1 MB, must be a single value and may not carry unknown fields; a panic becomes a JSON 500 and the process keeps running |
+| Pagination cursors (T6) | `internal/platform/httpx/pagination.go` | Signed with HMAC-SHA256 and bound to the list's path, so a cursor the server did not issue, or one issued for another list, is refused with 400 |
+| Search cannot be used as a wildcard | `internal/checkin/domain.go`, `SearchPattern` | `%`, `_` and backslash in `?q=` are escaped and the query uses `ILIKE ... ESCAPE` |
+| CSV export is safe in a spreadsheet (T5) | `internal/attendees/domain.go`, `Defuse` | Every cell that starts with `=`, `+`, `-`, `@`, tab or carriage return gets a leading quote |
+| CSV import limits | `internal/attendees/domain.go`, `ParseImport` | 1 MB and 1,000 data rows, checked before rows are processed |
+| Cover uploads (T9, T13) | `internal/media/domain.go`, `Detect`; `internal/media/http.go` | Type comes from the first bytes only, never the filename or the declared type; exact 5 MB cap; the body must be multipart with a `file` field (D7); served with the detected type and `X-Content-Type-Options: nosniff` |
+| Ticket codes never leave in webhooks (T17) | `internal/webhooks/domain.go`, `StripCodes` | Every `code` field is removed from a payload at any depth |
+| Logs | `internal/platform/httpx/middleware.go`, `logRequests` | Method, path, status and duration. No bodies, no headers, no query strings |
+
+## Webhooks (T1)
+
+| Control | Where | How |
+|---|---|---|
+| Private addresses are refused at registration and at delivery | `internal/webhooks/domain.go`, `BlockedAddr`, `BlockedName`; `internal/webhooks/guard.go`, `CheckRegistration`, `DialContext` | Loopback, private, link-local, metadata, carrier NAT and the IPv6 forms that embed an IPv4 address are blocked. A host is refused if any address it resolves to is blocked |
+| DNS that changes between check and connect | `internal/webhooks/guard.go`, `DialContext` | Delivery connects to the address that was checked, by IP, never by name again |
+| Allowed hosts | `internal/webhooks/domain.go`, `Allowed` | Exact match, ignoring case, against `WEBHOOK_ALLOWED_HOSTS` |
+| Redirects and proxies | `internal/webhooks/guard.go`, `NewHTTPSender` | Redirects are never followed and count as failures; no proxy is used; 5 second timeout |
+| Secrets | `internal/webhooks/domain.go` | The secret is returned once at creation and is excluded from every other response |
+| Signature | `internal/webhooks/domain.go`, `Sign` | HMAC-SHA256 of `timestamp + "." + body` |
+
+## Container
+
+| Control | Where | How |
+|---|---|---|
+| Image | `Dockerfile` | Built from scratch, runs as user 65532, no shell |
+| Database | `docker-compose.yml` | Not published to the host; only the app can reach it. Memory limits on both services |
+
+## SQL that is concatenated, and why it is safe
+
+A search for string-built SQL finds four places. None of them puts a request value into the text.
+
+- `internal/events/store_pg.go`: `eventCols` and `ttCols` are constant column lists.
+- `internal/orgs/store_pg.go`: `memberSelect` is a constant.
+- `internal/checkin/store_pg.go`, `Attendees`: the optional search clause is a constant fragment; the pattern itself is parameter `$5`.
+- `internal/platform/db/db.go`: runs the migration files embedded in the binary.
+
+## Known limits
+
+- A request whose headers exceed 64 KiB is answered by Go's HTTP server with a plain-text 431 before our code runs, so that one response is not in the spec's error format. A fix is in PR #5, not merged yet.
+- A pagination cursor is signed but not encrypted, so the row sequence number inside it can be read. It cannot be forged or moved to another list. PR #5 encrypts it.
+- The login rate limit is per email, as the spec defines it. There is no limit per client address.
+- `docker-compose.yml` carries a default database password so that `docker compose up` works with no setup. The database is not reachable from outside the compose network. Set `POSTGRES_PASSWORD` to override it.
+
+## What was tested from outside
+
+`hidden-tests/` is a black-box suite written from the spec by someone who did not read the code first; `test_10_hostile.py` and `test_11_tenant.py` exist only to break the app. `harness/probes/` holds the attack scripts Airy runs against every deploy. `LIVE.md` has the current measured result of both.
