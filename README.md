@@ -1,0 +1,91 @@
+# Gatehouse
+
+The backend API for a multi-tenant event ticketing platform: organizations create events and sell tickets, attendees buy them, and staff check people in at the door. Built on 5 December 2026 at the Antler x Medina Harness Hackathon by Justin Chan, whose harness is Airy (see `HARNESS.md`).
+
+## Run it
+
+```
+docker compose up
+```
+
+That is the only step. The API listens on `http://localhost:8080`, every route is under `/api`, and `GET /api/health` answers `{"status":"ok"}` when it is ready. The schema migrates itself at startup. Data lives in a named volume, so it survives `docker compose restart`; `docker compose down -v` resets it.
+
+Configuration is read from the environment, with the spec's defaults set in `docker-compose.yml`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ORDER_HOLD_SECONDS` | `600` | How long a pending order holds inventory |
+| `WEBHOOK_RETRY_BASE_SECONDS` | `2` | Base delay for webhook retry backoff |
+| `WEBHOOK_ALLOWED_HOSTS` | (empty) | Hostnames exempt from the private-address block |
+
+## Architecture
+
+One Go service and one Postgres database. Nothing else runs.
+
+```
+cmd/gatehouse        wiring only: config, pool, migrations, routes, workers
+internal/platform    shared parts every domain uses
+  apperr             the error type: one code, one status, one message
+  httpx              the request pipeline, JSON decoding, error body, pagination cursors
+  db                 the pool, transactions, migrations
+  idem               idempotency keys
+  ids, clock, config random ids, time, environment
+internal/<domain>    identity, orgs, events, orders, payments, waitlist,
+                     checkin, attendees, media, webhooks
+  domain.go          the rules, with no SQL and no HTTP in them
+  service.go         use cases: each runs its rules inside one transaction
+  store.go           the small interface the service needs
+  store_pg.go        Postgres behind that interface
+  http.go            thin handlers
+```
+
+Dependencies point inward: handlers call services, services call domain rules and a store interface, and only `store_pg.go` knows SQL. A handler cannot reach the database.
+
+The design choices that carry the spec's hard rules:
+
+- **One request pipeline.** Every route is registered through `httpx`, which applies the spec's error order in one place: authenticate (401), find the org and the caller's membership and load the path objects through loaders scoped to that org (404), check the role (403), and only then run the handler, which decodes the body (400) and calls the service (409). A non-member and a missing org get the same 404, so nothing about another tenant leaks.
+- **Tenant scoping in SQL.** Every query on tenant data takes the org id as a required argument. An object named under the wrong org is simply not found.
+- **Inventory under a row lock.** Each ticket type row carries its own `sold` and `held` counts. Every change to them happens under `SELECT ... FOR UPDATE` on that row, ticket types are always locked in ascending id order so two orders cannot deadlock, and a `CHECK (sold + held <= quantity)` constraint is the last line of defence against overselling.
+- **One way to release inventory.** Cancelling, expiry, refunds and event cancellation all return units through a single function, which offers them to the waitlist before they go back on sale.
+- **Exactly-once money.** Paying, refunding and checking in are conditional updates inside a transaction, so of two simultaneous requests exactly one wins. The ledger is append-only, enforced by a database trigger that rejects every update, delete and truncate.
+- **Idempotency in the database.** A key is claimed with a unique insert inside the same transaction as the work, so concurrent requests with one key produce one order, and a failed request rolls its key back.
+- **Webhooks through an outbox.** The action that triggers a webhook writes an event row in its own transaction. A worker in the same process delivers from that table, so delivery never slows the request, and each action produces exactly one logical delivery even across a restart. Order expiry is driven from the database the same way.
+- **Opaque ids and signed cursors.** Ids are random, with a short type prefix. A hidden sequence column gives stable oldest-first ordering; pagination cursors are signed and bound to their list, so a cursor the server did not issue is refused.
+- **Secrets.** Passwords are stored as argon2id hashes. Session tokens are stored only as SHA-256 hashes. Request bodies are never logged. Card numbers are never stored; only the last four digits are.
+
+## Tests
+
+There are two suites, and they are independent on purpose.
+
+**The repo's own tests** (Go): unit tests beside the code, database-level tests, and end-to-end tests under `e2e/` that talk to a running app.
+
+```
+docker compose up -d
+./scripts/test.sh
+```
+
+**The hidden tests** (`hidden-tests/`, Python standard library only): a black-box suite written from the spec text alone by someone who did not read the code. It is our stand-in for the judges' suite, and it includes a hostile-input file and a concurrency file.
+
+```
+cd hidden-tests
+BASE_URL=http://localhost:8080 python3 run.py
+```
+
+Tests that depend on timing (order expiry, webhook retries) need the app started with a short hold: `ORDER_HOLD_SECONDS=3 WEBHOOK_RETRY_BASE_SECONDS=1 docker compose up -d`, then run with the same two variables set. Webhook delivery tests need a receiver the app is allowed to call: set `WEBHOOK_ALLOWED_HOSTS` to its hostname and `RECEIVER_HOST` to the same.
+
+`docs/SPEC-CHECKLIST.md` maps every rule in the spec to the piece that builds it and the test that proves it. `harness/probes/` holds the security probes run against every deploy.
+
+## Known limitations
+
+(kept current as pieces land; see `LIVE.md` for the state of the build)
+
+## Where things are
+
+| File | What |
+|---|---|
+| `HARNESS.md` | The harness: who did what, how, and where the harness files live |
+| `DECISIONS.md` | Every call made where the spec is silent |
+| `LIVE.md` | The live state of the build during the event |
+| `docs/SPEC.md` | The spec as released |
+| `docs/SPEC-CHECKLIST.md` | Every rule, its piece, its test, its state |
+| `docs/THREATS.md` | The threat list every review was held against |
