@@ -1,6 +1,6 @@
 # Security map
 
-Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 1:12 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 1:10 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
 
 Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
 
