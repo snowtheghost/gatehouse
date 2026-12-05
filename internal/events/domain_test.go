@@ -51,10 +51,10 @@ func TestLocalToUTC(t *testing.T) {
 		{"America/Toronto", "2027-11-07T01:30", "2027-11-07T05:30:00Z", ""},    // fold: earlier (EDT)
 		{"America/Toronto", "2027-11-07T01:00", "2027-11-07T05:00:00Z", ""},    // fold start: earlier
 		{"America/Toronto", "2027-11-07T00:59", "2027-11-07T04:59:00Z", ""},
-		{"America/Toronto", "2027-11-07T02:00", "2027-11-07T07:00:00Z", ""}, // after the fold (EST)
-		{"Europe/London", "2027-10-31T01:30", "2027-10-31T00:30:00Z", ""},   // fold: BST is earlier
-		{"Europe/London", "2027-03-28T01:30", "", apperr.InvalidLocalTime},  // gap
-		{"Australia/Lord_Howe", "2027-04-04T01:45", "2027-04-03T14:45:00Z", ""}, // 30-minute fold: +11 first
+		{"America/Toronto", "2027-11-07T02:00", "2027-11-07T07:00:00Z", ""},      // after the fold (EST)
+		{"Europe/London", "2027-10-31T01:30", "2027-10-31T00:30:00Z", ""},        // fold: BST is earlier
+		{"Europe/London", "2027-03-28T01:30", "", apperr.InvalidLocalTime},       // gap
+		{"Australia/Lord_Howe", "2027-04-04T01:45", "2027-04-03T14:45:00Z", ""},  // 30-minute fold: +11 first
 		{"Australia/Lord_Howe", "2027-10-03T02:15", "", apperr.InvalidLocalTime}, // 30-minute gap
 		{"UTC", "2027-06-01T19:00", "2027-06-01T19:00:00Z", ""},
 		{"Asia/Kolkata", "2027-06-01T19:00", "2027-06-01T13:30:00Z", ""},
@@ -133,22 +133,26 @@ func TestNewEventValidation(t *testing.T) {
 		f    func(EventFields) EventFields
 		code string
 	}{
-		"empty":             {func(EventFields) EventFields { return EventFields{} }, apperr.Validation},
-		"no title":          {func(f EventFields) EventFields { f.Title = Opt[string]{}; return f }, apperr.Validation},
-		"null title":        {func(f EventFields) EventFields { f.Title = null[string](); return f }, apperr.Validation},
-		"blank title":       {func(f EventFields) EventFields { f.Title = set("   "); return f }, apperr.Validation},
-		"long title":        {func(f EventFields) EventFields { f.Title = set(string(make([]rune, 201))); return f }, apperr.Validation},
-		"no timezone":       {func(f EventFields) EventFields { f.Timezone = Opt[string]{}; return f }, apperr.Validation},
-		"bad timezone":      {func(f EventFields) EventFields { f.Timezone = set("Mars/Olympus"); return f }, apperr.Validation},
-		"no start":          {func(f EventFields) EventFields { f.StartsAtLocal = Opt[string]{}; return f }, apperr.Validation},
-		"no end":            {func(f EventFields) EventFields { f.EndsAtLocal = Opt[string]{}; return f }, apperr.Validation},
-		"bad start":         {func(f EventFields) EventFields { f.StartsAtLocal = set("nope"); return f }, apperr.Validation},
-		"start in gap":      {func(f EventFields) EventFields { f.StartsAtLocal = set("2027-03-14T02:30"); return f }, apperr.InvalidLocalTime},
-		"end in gap":        {func(f EventFields) EventFields { f.EndsAtLocal = set("2027-03-14T02:30"); return f }, apperr.InvalidLocalTime},
-		"end equals start":  {func(f EventFields) EventFields { f.EndsAtLocal = set("2027-06-01T19:00"); return f }, apperr.Validation},
-		"end before start":  {func(f EventFields) EventFields { f.EndsAtLocal = set("2027-06-01T18:00"); return f }, apperr.Validation},
-		"long description":  {func(f EventFields) EventFields { f.Description = set(string(make([]rune, 10001))); return f }, apperr.Validation},
-		"bad tz before gap": {func(f EventFields) EventFields { f.Timezone = set("Nope/Zone"); f.StartsAtLocal = set("2027-03-14T02:30"); return f }, apperr.Validation},
+		"empty":            {func(EventFields) EventFields { return EventFields{} }, apperr.Validation},
+		"no title":         {func(f EventFields) EventFields { f.Title = Opt[string]{}; return f }, apperr.Validation},
+		"null title":       {func(f EventFields) EventFields { f.Title = null[string](); return f }, apperr.Validation},
+		"blank title":      {func(f EventFields) EventFields { f.Title = set("   "); return f }, apperr.Validation},
+		"long title":       {func(f EventFields) EventFields { f.Title = set(string(make([]rune, 201))); return f }, apperr.Validation},
+		"no timezone":      {func(f EventFields) EventFields { f.Timezone = Opt[string]{}; return f }, apperr.Validation},
+		"bad timezone":     {func(f EventFields) EventFields { f.Timezone = set("Mars/Olympus"); return f }, apperr.Validation},
+		"no start":         {func(f EventFields) EventFields { f.StartsAtLocal = Opt[string]{}; return f }, apperr.Validation},
+		"no end":           {func(f EventFields) EventFields { f.EndsAtLocal = Opt[string]{}; return f }, apperr.Validation},
+		"bad start":        {func(f EventFields) EventFields { f.StartsAtLocal = set("nope"); return f }, apperr.Validation},
+		"start in gap":     {func(f EventFields) EventFields { f.StartsAtLocal = set("2027-03-14T02:30"); return f }, apperr.InvalidLocalTime},
+		"end in gap":       {func(f EventFields) EventFields { f.EndsAtLocal = set("2027-03-14T02:30"); return f }, apperr.InvalidLocalTime},
+		"end equals start": {func(f EventFields) EventFields { f.EndsAtLocal = set("2027-06-01T19:00"); return f }, apperr.Validation},
+		"end before start": {func(f EventFields) EventFields { f.EndsAtLocal = set("2027-06-01T18:00"); return f }, apperr.Validation},
+		"long description": {func(f EventFields) EventFields { f.Description = set(string(make([]rune, 10001))); return f }, apperr.Validation},
+		"bad tz before gap": {func(f EventFields) EventFields {
+			f.Timezone = set("Nope/Zone")
+			f.StartsAtLocal = set("2027-03-14T02:30")
+			return f
+		}, apperr.Validation},
 	}
 	for name, c := range cases {
 		if _, err := NewEvent("e", "o", c.f(ok())); code(err) != c.code {
