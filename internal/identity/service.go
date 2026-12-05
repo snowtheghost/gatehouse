@@ -61,11 +61,15 @@ func (s *Service) Register(ctx context.Context, email, password, name string) (U
 // Login checks credentials under a per-email lock. More than MaxLoginFailures failures
 // in LoginWindow, counting this attempt if it fails, gives 429 even with the right
 // password (D5); unknown email and wrong password give the same 401 after the same work.
+// The hash slot is taken before the transaction, so logins queued for a slot hold no
+// database connection.
 func (s *Service) Login(ctx context.Context, email, password string) (User, string, error) {
 	email, err := LoginInput(email, password)
 	if err != nil {
 		return User{}, "", err
 	}
+	release := AcquireHashSlot()
+	defer release()
 	lower := strings.ToLower(email)
 	var u User
 	var token string
