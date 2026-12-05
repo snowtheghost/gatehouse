@@ -3,10 +3,10 @@ package e2e
 // Test-only seeding for piece 9 (check-in, attendee list). Names carry a ck prefix so they
 // never collide with other pieces' helpers in this package; HTTP goes through client_test.go.
 //
-// Users, orgs and members go through the API. Events, ticket types and tickets are inserted
-// straight into the app's database, because the routes that create them belong to other pieces. GATEHOUSE_PSQL is a shell
-// command that runs psql against that database; the default works where the app runs under
-// `docker compose` on this machine. Example for a remote Docker host:
+// Users, orgs, members, events and ticket types go through the API. Tickets are inserted
+// straight into the app's database until the order routes are on main. GATEHOUSE_PSQL is a
+// shell command that runs psql against that database; the default works where the app runs
+// under `docker compose` on this machine. Example for a remote Docker host:
 //
 //	GATEHOUSE_PSQL='ssh <docker-host> docker exec -i jr-p9-db-1 psql -U gatehouse -d gatehouse'
 
@@ -77,8 +77,8 @@ func ckPage(t *testing.T, r resp) ([]map[string]any, *string) {
 	return its, nil
 }
 
-// ckWorld is an org with an owner and a staff member (through the API), one published event
-// and one ticket type (SQL: the event routes belong to another piece).
+// ckWorld is an org with an owner and a staff member, one published event and one ticket
+// type, all made through the API.
 type ckWorld struct {
 	base, org, event, tt string
 	owner, staff         string // tokens
@@ -91,28 +91,17 @@ func ckNewWorld(t *testing.T, base string) ckWorld {
 	w := ckWorld{base: base, owner: owner, staff: staff}
 	w.org = createOrg(t, base, owner)["id"].(string)
 	addMember(t, base, owner, w.org, staffEmail, "staff")
-	w.event, w.tt = ckAddEvent(t, w.org)
+	w.event, w.tt = w.addEvent(t)
 	return w
 }
 
-// ckEventStmts returns the ids and the statements for a published event in org with one
-// ticket type.
-func ckEventStmts(org string) (event, tt string, stmts []ckStmt) {
-	event, tt = ids.New(ids.Event), ids.New(ids.TicketTyp)
-	return event, tt, []ckStmt{
-		{`INSERT INTO events (id, org_id, title, timezone, starts_at, ends_at, starts_at_local, ends_at_local, status)
-			VALUES ($1, $2, 'P9 event', 'UTC', now() + interval '30 days', now() + interval '31 days',
-			'2027-01-01T10:00', '2027-01-02T10:00', 'published')`, []string{event, org}},
-		{`INSERT INTO ticket_types (id, event_id, name, price_cents, quantity) VALUES ($1, $2, 'General', 0, 1000000)`,
-			[]string{tt, event}},
-	}
-}
-
-// ckAddEvent adds another published event with a ticket type to org.
-func ckAddEvent(t *testing.T, org string) (event, tt string) {
+// addEvent creates and publishes another event of w's org with one free ticket type.
+func (w ckWorld) addEvent(t *testing.T) (event, tt string) {
 	t.Helper()
-	event, tt, stmts := ckEventStmts(org)
-	ckSQL(t, stmts...)
+	org := evOrg{ID: w.org}
+	event = evCreateEvent(t, w.base, w.owner, org, nil)["id"].(string)
+	tt = evCreateTT(t, w.base, w.owner, org, event, map[string]any{"price_cents": 0, "quantity": 1000})["id"].(string)
+	evPublish(t, w.base, w.owner, org, event)
 	return event, tt
 }
 

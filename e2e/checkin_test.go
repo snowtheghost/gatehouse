@@ -69,7 +69,7 @@ func TestCheckInVoidAndAlreadyCheckedInSeeds(t *testing.T) {
 func TestCheckInUnknownCodeOrOtherEventIs404(t *testing.T) {
 	base := baseURL(t)
 	w := ckNewWorld(t, base)
-	other, otherTT := ckAddEvent(t, w.org)
+	other, otherTT := w.addEvent(t)
 	stranger := ckNewWorld(t, base)
 	mine := ckTickets(t, w.org, w.event, w.tt)
 	otherEv := ckTickets(t, w.org, other, otherTT)
@@ -199,7 +199,7 @@ func TestCheckInEmitsOneWebhookWithoutCode(t *testing.T) {
 func TestAttendeesListAndSearch(t *testing.T) {
 	base := baseURL(t)
 	w := ckNewWorld(t, base)
-	other, otherTT := ckAddEvent(t, w.org)
+	other, otherTT := w.addEvent(t)
 	tk := ckTickets(t, w.org, w.event, w.tt,
 		ckTicket{Name: "Ann 100%_real", Email: "ann-" + strings.ToLower(ids.TicketCode()[:8]) + "@example.com"},
 		ckTicket{Name: "Bob Plain", Email: "Bob." + strings.ToUpper(ids.TicketCode()[:8]) + "@Example.com"},
