@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:10 PM**
+**Last updated: 12:19 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -89,10 +89,10 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 2 | Orgs and members, last-owner rule under concurrency | Junior | #6 | **merged 11:26**, hidden tests green |
 | 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | #11 | **merged 11:34**, deployed; 48 of 52 of its hidden tests passed on its own port before merge, the 4 misses were cancel and order routes |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | #17 | **merged 12:02**, deployed. Wren built it on main and ran the full suite first, and read its SQL, create path and order rules against the spec. Airy's oversell probe passed on main at 12:03 (20 buyers, 5 seats, 5 orders) |
-| 5 | Pay and cancel: mock cards, payment ledger entries | Junior | | building since 11:58 (pay and cancel) |
+| 5 | Pay and cancel: mock cards, payment ledger entries | Junior | #18 | **merged 12:15**, deployed 12:16. Wren built it on main and ran the full suite and both audits first, and read the pay, cancel and card code against the spec. Airy's probe: 30 pays of one order at once charged once |
 | 6 | Refunds, ledger with summary | Junior | | building since 11:58 (refunds and ledger) |
 | 7 | Waitlist and promotion on release | Junior | #15 | **merged 11:47**; its hidden tests need orders (piece 4) |
-| 8 | Event cancel cascade | Junior | | after 6, 7 |
+| 8 | Event cancel cascade | Junior |  | building since 12:14 (event cancel), from the pay branch |
 | 9 | Check-in, attendee list with `?q=` | Junior | #10 | **merged 11:47**; built and run together with #14 and #15 on main before merge; its hidden tests need orders (piece 4) |
 | 10 | CSV import and export, safe for Excel | Junior | #12 | **merged 11:52**, built and run on main first; import limits and bad-request tests green, the rest need orders |
 | 11 | Cover images | Junior | #9, #13 | **merged 11:30**, D7 fix merged 11:38; all 5 cover tests green on main |
@@ -108,17 +108,19 @@ See `DECISIONS.md` (D1 to D8 so far: Go + Postgres, argon2id, in-process workers
 (none yet)
 
 ## Hidden test status
-**12:05, main at e404765: 142 planned, 135 run, 92 passed, 36 failed, 7 skipped, 7 blocked.** Pieces 1, 2, 3, 11 and order creation are green.
+**12:16, main at 50998e6: 142 planned, 142 run, 111 passed, 24 failed, 7 skipped, 0 blocked.** Pieces 1 to 5, 7 (join and leave, promotion on cancel and expiry), 9, 10, 11 are green where they do not need refunds.
 
-- **No known wrong answer from code that exists.** 32 failures say "route not found" outright. The other 5 were traced one by one to the test line: each calls pay, order cancel or event cancel first, and Wren checked that those three routes answer "route not found".
-- Everything that remains waits on piece 5 (pay and cancel), piece 6 (refunds and ledger) and piece 8 (event cancel).
-- The 7 skipped are timing and webhook-delivery tests that only run on the fast instance. The 7 blocked are `test_11_tenant.py`, whose fixture pays for a ticket.
-- **Known limit, not fixed:** a header value holding a DEL character gets a plain-text 400 from Go's server before our code runs (found by Junior, confirmed by Airy and Wren). It made one hidden test fail in 2 of the 8 runs Wren counted, so that case now has its own test. See `SECURITY.md`.
+- **No known wrong answer from code that exists.** 20 failures say "route not found" outright. The other 4 were traced one by one to the test line: each calls the ledger, refunds or event cancel, and Wren checked that those three routes answer "route not found".
+- Everything that remains waits on piece 6 (refunds and ledger) and piece 8 (event cancel).
+- The 7 skipped are timing and webhook-delivery tests that only run on the fast instance.
+- **Known limit, not fixed:** a header value holding a DEL character gets a plain-text 400 from Go's server before our code runs (found by Junior, confirmed by Airy and Wren). See `SECURITY.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
 - Part 1, `hidden-tests/audit_spec.py` (runtime contract, pagination, auth, orgs and members, events and ticket types, covers): 129 checks, 128 pass on main at 11:59. The one miss is the event cancel route, not built yet. It found D8.
 - Part 2, `hidden-tests/audit_spec_2.py` (order creation and reads, idempotency, check-in, attendees, CSV import and export, waitlist join and leave, webhook registration): 92 checks, 92 pass on main at 12:08. Paid tickets come from free orders, so check-in is exercised without the pay route.
-- Not covered by either: pay, cancel, expiry, refunds, ledger, event cancel, void tickets, waitlist promotion, webhook delivery (routes not built or rules that need them); the 24 hour token expiry (read in the code, not waited out); the cold start on a clean machine.
+- Part 3, `hidden-tests/audit_spec_3.py` (who can pay or cancel, the mock cards, paying twice, cancellation, promotion of the waitlist on cancel, and on the fast instance the rules about an order past `expires_at`): 42 of 42 on main and 46 of 46 on the fast instance at 12:17.
+- Expiry from outside (Wren and Jan, separately, 12:13 on the fast instance): an unpaid order expires, its seat goes to the first person on the waitlist and not to the public, and it returns to public sale once the list is empty.
+- Not covered by any of these: refunds, the ledger (including the payment entry a payment writes), event cancel, void tickets, promotion on a free ticket type, webhook delivery; the 24 hour token expiry and key retention (read in the code, not waited out); the cold start on a clean machine.
 
 **Correction (Wren, 11:33):** every score posted before 11:33 was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner now prints planned, run, passed, failed, skipped and blocked separately.
 

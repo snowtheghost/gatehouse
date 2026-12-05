@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 12:10 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 12:19 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -64,14 +64,14 @@ States (updated 12:10 PM by Wren, from runs against main): `green` means every c
 | P6 | Holds for `ORDER_HOLD_SECONDS`, returns `expires_at` | 4 | 05 | green |
 | P7 | A total of 0 is created `paid`, tickets issued, no ledger entry | 4 | 05 | part: created paid with tickets; the no-ledger clause waits on the ledger |
 | P8 | `Idempotency-Key` required, 1 to 255 printable ASCII, per user, kept 24 h; same body replays the response; line order and splits don't matter; different body is `409 idempotency_conflict`; a failed request doesn't use the key; concurrent same key makes one order | 4 | 05, 09 | green, except the 24 h retention, which is not tested |
-| P9 | Cards: 4242... pays; 4000...0002 is `402 payment_declined` and stays pending; anything else `400 invalid_card` | 5 | 05 | - |
-| P10 | Paying a non-pending order is `409 invalid_order_state`; never charge or issue twice | 5 | 05, 09 | - |
-| P11 | Never store or log the full card number | 5 | review | - |
-| P12 | Payment writes one `payment` ledger entry for the total and one ticket per unit | 5 | 05 | - |
-| P13 | Expiry: past `expires_at` becomes `expired`, inventory released; pay or cancel after `expires_at` is `409 invalid_order_state` even if it still shows pending | 4, 5 | 05 (short hold) | - |
-| P14 | Cancel a pending order releases at once; cancelling a non-pending order is `409 invalid_order_state` | 5 | 05 | - |
+| P9 | Cards: 4242... pays; 4000...0002 is `402 payment_declined` and stays pending; anything else `400 invalid_card` | 5 | 05 | green |
+| P10 | Paying a non-pending order is `409 invalid_order_state`; never charge or issue twice | 5 | 05, 09 | green |
+| P11 | Never store or log the full card number | 5 | review | part: no response carries the full number, only `card_last4` (audit 3, Airy); logs and the database not inspected by Wren, code read only |
+| P12 | Payment writes one `payment` ledger entry for the total and one ticket per unit | 5 | 05 | part: one ticket per unit checked; the ledger entry waits on the ledger route |
+| P13 | Expiry: past `expires_at` becomes `expired`, inventory released; pay or cancel after `expires_at` is `409 invalid_order_state` even if it still shows pending | 4, 5 | 05 (short hold) | green (fast instance, audit 3 and the expiry probes) |
+| P14 | Cancel a pending order releases at once; cancelling a non-pending order is `409 invalid_order_state` | 5 | 05 | green |
 | P15 | Ticket `code` has at least 128 random bits; `holder_email` defaults to the buyer | 5 | 05 | green |
-| P16 | Who sees an order: the buyer, plus owner and staff of the event's org; pay or cancel someone else's is 403 for members, 404 for others | 4, 5 | 05 | part: who can view is checked; pay and cancel not built |
+| P16 | Who sees an order: the buyer, plus owner and staff of the event's org; pay or cancel someone else's is 403 for members, 404 for others | 4, 5 | 05 | green |
 | P17 | `GET /api/me/orders`, `GET /api/me/tickets` (by holder email), `GET /api/orgs/{orgId}/orders` | 4, 5 | 05 | green |
 
 ## Refunds, ledger, waitlist
@@ -86,8 +86,8 @@ States (updated 12:10 PM by Wren, from runs against main): `green` means every c
 | L2 | Gross equals every order ever paid; refunded equals every ticket voided by refund or event cancel; holds after concurrent buying and refunding | 6, 8 | 06, 09 | - |
 | W1 | Join needs a published, not-started event and `remaining` 0 (`409 not_sold_out`); twice is `409 already_on_waitlist` | 7 | 06 | part: all checked except an event that has started |
 | W2 | Positions from 1, first come first served, close up when someone leaves or is promoted; leaving when not on the list is 404; `GET .../waitlist/me` | 7 | 06 | green |
-| W3 | Released inventory promotes the first in line into a `pending` order for 1 ticket (or `paid` if free), removes them, fires `waitlist.promoted`; one person per unit; a failed promotion passes to the next | 7 | 06, 09 | - |
-| W4 | Released inventory returns to public sale only when the waitlist is empty | 7 | 06 | - |
+| W3 | Released inventory promotes the first in line into a `pending` order for 1 ticket (or `paid` if free), removes them, fires `waitlist.promoted`; one person per unit; a failed promotion passes to the next | 7 | 06, 09 | part: promotion on cancel and on expiry, removal, next in line after a lapse all checked; the free ticket type case and `waitlist.promoted` delivery not checked |
+| W4 | Released inventory returns to public sale only when the waitlist is empty | 7 | 06 | green |
 
 ## Check-in, attendees, CSV, covers
 | # | Rule | Piece | Test | State |
