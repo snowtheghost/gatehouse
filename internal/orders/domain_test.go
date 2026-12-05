@@ -1,6 +1,7 @@
 package orders
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -147,7 +148,7 @@ func TestNewOrderPricesAndHolds(t *testing.T) {
 	if o.Status != Pending || o.TotalCents != 5000 || o.ExpiresAt == nil || !o.ExpiresAt.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("pending: %+v", o)
 	}
-	if !reflect.DeepEqual(o.Items, []Item{{"tt_a", 2, 2500, 2500, 0, 0, nil}, {"tt_free", 3, 0, 0, 0, 0, nil}}) {
+	if !reflect.DeepEqual(o.Items, []Item{{"tt_a", 2, 2500, nil, 2500, 0, 0, nil}, {"tt_free", 3, 0, nil, 0, 0, 0, nil}}) {
 		t.Fatalf("items %+v", o.Items)
 	}
 	free := NewOrder("ord_2", "org_1", "evt_1", "usr_1", []Line{{"tt_free", 2, nil}}, tts, nil, 0, now, 10*time.Minute)
@@ -197,7 +198,7 @@ func TestNewOrderSumsPerTicketPrices(t *testing.T) {
 	if want := [5]int64{3500, 250, 100, 2*163 + 111, 3500 - 250 + 100 + 437}; got != want {
 		t.Fatalf("sums %v, want %v", got, want)
 	}
-	if !reflect.DeepEqual(o.Items, []Item{{"tt_a", 2, 1250, 1250, 0, 163, nil}, {"tt_b", 1, 1000, 750, 100, 111, nil}}) {
+	if !reflect.DeepEqual(o.Items, []Item{{"tt_a", 2, 1250, nil, 1250, 0, 163, nil}, {"tt_b", 1, 1000, nil, 750, 100, 111, nil}}) {
 		t.Fatalf("items %+v", o.Items)
 	}
 }
@@ -310,5 +311,19 @@ func TestCheckRemainingSkipsSeatedLines(t *testing.T) {
 	locked := map[string]events.TicketType{"tt_s": {ID: "tt_s", Remaining: 0, Seated: true}}
 	if err := CheckRemaining([]Line{{"tt_s", 1, []string{"a1"}}}, locked); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// D37: an item shows the seats it took (labels as created, set once they are taken) and never
+// the seats as the buyer asked for them; an unseated item has no seats key at all.
+func TestItemJSONShowsTakenSeatsOnly(t *testing.T) {
+	tts := map[string]events.TicketType{"tt_s": {ID: "tt_s", PriceCents: 100, Seated: true}}
+	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_s", 2, []string{"a1", "b-3"}}}, tts, nil, 0, time.Now(), time.Minute)
+	if b, _ := json.Marshal(o.Items[0]); string(b) != `{"ticket_type_id":"tt_s","quantity":2,"unit_price_cents":100}` {
+		t.Fatalf("before its seats are taken: %s", b)
+	}
+	o.Items[0].Seats = []string{"A1", "B-3"}
+	if b, _ := json.Marshal(o.Items[0]); string(b) != `{"ticket_type_id":"tt_s","quantity":2,"unit_price_cents":100,"seats":["A1","B-3"]}` {
+		t.Fatalf("with its seats: %s", b)
 	}
 }
