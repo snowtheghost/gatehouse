@@ -87,7 +87,6 @@ As of 1:44 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md`
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
-- Teams: a refund by a lead is not locked against the event being moved to another team at the same moment. The refund is decided by where the event is when the refund checks it. (A lead being removed at the same moment is locked.)
 - Not waited out: the 24 hour token expiry and the 24 hour idempotency key retention. Both were read in the code only.
 - The cold start was measured on our own build machine, not on a judge's: see "Run it" for the number and what it does not cover.
 
