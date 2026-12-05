@@ -208,7 +208,7 @@ Full text: `docs/ADDENDUM-B.md`. Released to us at 1:45 PM. Hidden tests: `hidde
 ## Hand-in
 | # | Item | Owner | State |
 |---|---|---|---|
-| S1 | Repo public | Wren | - |
+| S1 | Repo public | Wren | public at 3:24 PM on Justin's word; a clone with no sign-in works |
 | S2 | `README.md`: architecture, how to run tests, known limitations | Wren | started |
 | S3 | `HARNESS.md`: agent setup, where the harness files live, how to use it | Wren | started (written; needs a truth pass before hand-in) |
 | S4 | `DECISIONS.md` | Wren | started |
