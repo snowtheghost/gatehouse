@@ -186,15 +186,18 @@ func BlockedName(host string) bool {
 
 // blockedPrefixes are the ranges netip's predicates don't already cover.
 var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),      // "this network"
-	netip.MustParsePrefix("100.64.0.0/10"),  // carrier-grade NAT
-	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
-	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),    // reserved, and broadcast
-	netip.MustParsePrefix("::/96"),          // IPv4-compatible IPv6
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64: reaches any IPv4, private ones included
-	netip.MustParsePrefix("64:ff9b:1::/48"), // local NAT64
-	netip.MustParsePrefix("2002::/16"),      // 6to4: embeds any IPv4
+	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"),   // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, and broadcast
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible IPv6
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64: reaches any IPv4, private ones included
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // local NAT64
+	netip.MustParsePrefix("2002::/16"),       // 6to4: embeds any IPv4
+	netip.MustParsePrefix("2001::/32"),       // Teredo: embeds any IPv4
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated (::ffff:0:a.b.c.d)
+	netip.MustParsePrefix("fec0::/10"),       // site-local (deprecated, still private in practice)
 }
 
 // BlockedAddr reports whether a webhook may never be sent to a: loopback, private (RFC 1918,

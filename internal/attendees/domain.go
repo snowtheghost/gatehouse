@@ -235,10 +235,12 @@ func (a Attendee) Record() []string {
 }
 
 // Defuse makes a cell safe to open in Excel or Google Sheets (T5): a cell starting with
-// = + - @ tab or carriage return gets a leading single quote, so it is shown as text and
-// never run as a formula.
+// tab or carriage return, or whose first character after leading whitespace (unicode.IsSpace,
+// which a spreadsheet may skip) is = + - or @, gets a leading single quote, so it is shown
+// as text and never run as a formula.
 func Defuse(s string) string {
-	if s != "" && strings.IndexByte("=+-@\t\r", s[0]) >= 0 {
+	first := strings.TrimLeftFunc(s, unicode.IsSpace)
+	if s != "" && (strings.IndexByte("\t\r", s[0]) >= 0 || (first != "" && strings.IndexByte("=+-@", first[0]) >= 0)) {
 		return "'" + s
 	}
 	return s
