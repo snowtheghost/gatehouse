@@ -11,7 +11,7 @@ States (updated 12:19 PM by Wren, from runs against main): `green` means every c
 |---|---|---|---|---|
 | C1 | `docker compose up` alone starts everything on `localhost:8080`, routes under `/api` | 1 | deploy | green |
 | C2 | `GET /api/health` is `200 {"status":"ok"}` within 60 s | 1 | 01 | green |
-| C3 | Data survives `docker compose restart`; `down -v` resets | 1 | deploy | - |
+| C3 | Data survives `docker compose restart`; `down -v` resets | 1 | deploy | green: checked 12:20 on a copy of main. After `docker compose restart` a paid order, its tickets, a pending order, a token, a cursor and an idempotency key all still worked; after `down -v` and `up` everything was gone |
 | C4 | Env defaults in `docker-compose.yml`: `ORDER_HOLD_SECONDS=600`, `WEBHOOK_RETRY_BASE_SECONDS=2`, `WEBHOOK_ALLOWED_HOSTS=` | 1 | deploy | green |
 | C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | green |
 | C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | part: holds on every route that exists (audits 1 and 2); pay, cancel and refund routes not built |

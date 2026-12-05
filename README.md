@@ -84,7 +84,7 @@ As of 12:19 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
-- Not yet verified by us: a cold start on a clean machine, data surviving `docker compose restart`, the 24 hour token expiry and the 24 hour idempotency key retention (none of these has been waited out or run end to end).
+- Not yet verified by us: a cold start on a clean machine with nothing cached (on our build machine, with images already built, `docker compose up` on an empty volume was healthy in about 3 seconds), the 24 hour token expiry and the 24 hour idempotency key retention (not waited out).
 
 ## Where things are
 
