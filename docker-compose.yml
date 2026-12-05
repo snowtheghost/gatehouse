@@ -3,6 +3,9 @@
 services:
   db:
     image: postgres:17-alpine
+    # Re-analyse within seconds of a bulk load. With the default one-minute check, the planner kept
+    # statistics from before a seed through the API, and the ledger took seconds per request until then.
+    command: ["postgres", "-c", "autovacuum_naptime=1s"]
     environment:
       POSTGRES_DB: gatehouse
       POSTGRES_USER: gatehouse
