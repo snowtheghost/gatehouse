@@ -82,10 +82,10 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-As of 2:41 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+As of 2:47 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
 
 - An unpaid hold is not forced to disk before the response (see D11 in `DECISIONS.md`). A database crash in the fraction of a second after an order is created can lose that hold; it cannot lose a payment, a ticket or a refund.
-- Request headers over 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body.
+- Request headers over about 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body. Measured again at 2:46 PM: headers up to 1,048,576 bytes reach our code and get our JSON answer; 1,060,000 bytes and up get the 431. A client still sending a much larger header (2 MB) can see the connection close before it reads the 431.
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.

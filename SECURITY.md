@@ -103,7 +103,7 @@ A search for string-built SQL finds four places. None of them puts a request val
 
 ## Known limits
 
-- Request headers over 1 MiB in total are answered by Go's HTTP server with a plain-text 431 before our code runs, so that one response is not in the spec's error format (measured at 11:59 with a 1.2 MB header). Headers below that reach our handlers: a 100 KB `Authorization` header gets the JSON 401.
+- Request headers over 1 MiB in total are answered by Go's HTTP server with a plain-text 431 before our code runs, so that one response is not in the spec's error format (measured at 11:59 with a 1.2 MB header, and again at 2:46 PM: 1,060,000 bytes and up get the 431). Headers below that reach our handlers: an `Authorization` header of 1,048,576 bytes gets the JSON 401. A client still sending a much larger header (2 MB) can see the connection close before it reads the 431.
 - A header value that holds a DEL character (0x7f) is refused by Go's HTTP server before our code runs, with a plain-text 400 (measured at 12:04: 30 of 30). The status is right; the body is not in the spec's error format, and because the server closes without reading the body, a client can see a connection reset instead. We left this alone: fixing it means replacing the server's request parser.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` works with no setup. The database is not reachable from outside the compose network. Set `POSTGRES_PASSWORD` to override it.
