@@ -25,23 +25,27 @@ func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	mux.Handle("POST /api/tickets/{ticketId}/transfer", p.Authed(h.transfer))
 }
 
-// create: 401 (pipeline), 404 unless the event is published, 400 for the key and the body,
-// then the service (400 for lines that don't fit the event, 409 for state).
+// create: 401 (pipeline); then a well-formed request goes to the service, which replays a
+// stored response first (D43) and otherwise answers 404 unless the event is published, 400
+// for lines that don't fit the event, 409 for state. The key and the body are read before
+// the 404 only so that a replay can be recognised; a malformed one can be no replay, so it
+// gets today's order: 404 unless the event is published, then 400 for the key, then the body.
 func (h handlers) create(c *httpx.Ctx) error {
 	eventID := c.PathValue("eventId")
-	if err := h.svc.RequirePublished(c.Context(), eventID); err != nil {
-		return err
-	}
 	key := c.R.Header.Get("Idempotency-Key")
-	if !idem.ValidKey(key) {
-		return apperr.Invalid("Idempotency-Key header must be 1 to 255 printable ASCII characters")
-	}
 	var b struct {
 		Items     []LineIn `json:"items"`
 		PromoCode *string  `json:"promo_code"` // optional; null is no code (D25)
 	}
-	if err := c.Decode(&b); err != nil {
-		return err
+	bodyErr := c.Decode(&b)
+	if !idem.ValidKey(key) || bodyErr != nil {
+		if err := h.svc.RequirePublished(c.Context(), eventID); err != nil {
+			return err
+		}
+		if !idem.ValidKey(key) {
+			return apperr.Invalid("Idempotency-Key header must be 1 to 255 printable ASCII characters")
+		}
+		return bodyErr
 	}
 	status, body, err := h.svc.Create(c.Context(), c.Caller.UserID, eventID, key, b.Items, b.PromoCode)
 	if err != nil {

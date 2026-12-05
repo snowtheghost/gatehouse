@@ -48,6 +48,19 @@ func (s *Service) CheckSeatsExist(ctx context.Context, q db.Q, ttID string, keys
 	return err
 }
 
+// CheckSeatsAvailable is the 409 step of an order line's seats (keys, distinct, all seats of
+// ttID, which the caller has LOCKED): 409 seat_unavailable unless every one is available
+// ("If any requested seat isn't available, nothing is held and the response is 409
+// seat_unavailable"). It only reads. Seats change only under the ticket type lock, so the
+// answer holds until the caller's transaction ends, and HoldSeats then takes them.
+func (s *Service) CheckSeatsAvailable(ctx context.Context, tx db.Q, ttID string, keys []string) error {
+	n, err := s.store.CountAvailableSeats(ctx, tx, ttID, keys)
+	if err == nil && n != len(keys) {
+		return errSeatUnavailable()
+	}
+	return err
+}
+
 // HoldSeats takes the seats keys (distinct) of ttID, LOCKED by the caller, for orderID: held
 // for a pending order, sold for a paid one. 409 seat_unavailable unless every one of them was
 // available; the caller's transaction then rolls back, so nothing is held. It returns their

@@ -171,8 +171,10 @@ type View struct {
 // idemScope names order creation in the idempotency table (keys are per user and scope).
 const idemScope = "order"
 
-// RequirePublished is the 404 step of order creation, run before the body is read: the
-// event must exist and be published (draft, cancelled and unknown are all 404).
+// RequirePublished is the 404 step of order creation for a request with a malformed key or
+// body, so its 404 comes before that 400 (such a request can be no replay, D43); Create has
+// the same step for every other request. The event must exist and be published (draft,
+// cancelled and unknown are all 404).
 func (s *Service) RequirePublished(ctx context.Context, eventID string) error {
 	_, err := s.lockPublishedEvent(ctx, s.pool, eventID) // outside a transaction the lock ends at once
 	return err
@@ -192,38 +194,49 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 // Create places buyerID's order for lines on a published event, idempotently under key,
 // and returns the response to send: the new order's (201), or the stored response when
 // the same request with this key already succeeded. promoCode is the optional promo code
-// (nil: none, D25). All in ONE transaction:
+// (nil: none, D25). The caller has authenticated buyerID (401 comes first) and checked the
+// key. All in ONE transaction:
 //
-//  1. lock the event row FOR SHARE (404 unless published). Every change to an event or its
+//  1. a replay wins (D43): if buyerID already used key with this same body and its response
+//     is stored, return it at once, whatever has changed since (event cancelled, limits
+//     lowered, code switched off or ended). Read-only (idem.Peek): no row, another body or a
+//     request still running go on to step 2, and step 5 settles them as before. Only a body
+//     that merges cleanly is looked up: no response was ever stored for one that doesn't;
+//  2. lock the event row FOR SHARE (404 unless published). Every change to an event or its
 //     ticket types locks that row first (piece 3, event cancel), so names, prices, limits
-//     and sales windows cannot change until we commit; only the counters can;
-//  2. 400 unless every line is a ticket type of this event within its max_per_order;
-//  3. with a promo code, 400 invalid_promo_code unless it is usable for these lines (read
+//     and sales windows cannot change until we commit; only the counters can. Then the 400
+//     for a body that does not merge (MergeLines), after the 404 as the spec orders them;
+//  3. 400 unless every line is a ticket type of this event within its max_per_order, and
+//     every seat a seat of its ticket type;
+//  4. with a promo code, 400 invalid_promo_code unless it is usable for these lines (read
 //     without a lock: promos.Lookup);
-//  4. claim the key: a replay returns the stored response, another body is 409;
-//  5. 409 sales_closed unless every line is on sale;
-//  6. the inventory, as late as possible so each ticket type stays locked only briefly
+//  5. claim the key: a request that finished meanwhile with this body is replayed, another
+//     body is 409 idempotency_conflict (a concurrent copy waits here for the first, then
+//     replays it: one order);
+//  6. 409 sales_closed unless every line is on sale;
+//  7. the inventory, as late as possible so each ticket type stays locked only briefly
 //     when 50 buyers want it: lock the ticket types in ascending id order (the platform
-//     lock), 409 sold_out unless every line fits in remaining (all or nothing);
-//  7. with a promo code, its row lock (after the ticket types, always), the code checked
-//     again, 409 promo_code_already_used, then 409 promo_code_exhausted (promos.Claim, D24);
-//  8. price every ticket (Addendum B): discounts holds the per-ticket promo discount by
+//     lock), 409 sold_out unless every unseated line fits in remaining, then 409
+//     seat_unavailable unless every seat asked for is available (read only: seats change
+//     only under these locks, so the answer holds until commit; fill takes them);
+//  8. with a promo code, its row lock (after the ticket types, always), the code checked
+//     again, 409 promo_code_already_used, then 409 promo_code_exhausted (promos.Claim, D24:
+//     after every base 409, seat_unavailable included);
+//  9. price every ticket (Addendum B): discounts holds the per-ticket promo discount by
 //     ticket type id, empty without a code (filled from the claimed code, eligible ticket
 //     types only, never the fee); NewOrder prices each line through PriceTicket and the
 //     order is free only at total 0;
-//  9. insert the order row and, with a code, its redemption (promos.Record), then the
-//     items, the counters, and for a free order its tickets and order.paid; store the
-//     response under the key.
+//  10. insert the order row and, with a code, its redemption (promos.Record), then fill:
+//     the seats asked for (HoldSeats, from the merged lines' seats), the items, the
+//     counters, and for a free order its tickets and order.paid; store the response under
+//     the key.
 //
-// Nothing that references a ticket type (items, tickets) is written before step 5: its
+// Nothing that references a ticket type (items, tickets) is written before step 7: its
 // foreign key check would share-lock the ticket type row and deadlock against another
 // order's FOR UPDATE. Any error rolls everything back: nothing is held, nothing is
 // inserted and the key stays unused (T12, T20).
 func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, lines []LineIn, promoCode *string) (status int, body []byte, err error) {
-	merged, err := MergeLines(lines)
-	if err != nil {
-		return 0, nil, err
-	}
+	merged, mergeErr := MergeLines(lines)
 	code := CanonicalCode(promoCode)
 	hash := idem.Hash(struct {
 		EventID   string  `json:"event_id"`
@@ -232,9 +245,22 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 	}{eventID, merged, code})
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		status, body = 0, nil // InTx may run fn again: nothing from a failed run counts
+		if mergeErr == nil {
+			replay, err := idem.Peek(ctx, tx, buyerID, idemScope, key, hash)
+			if err != nil {
+				return err
+			}
+			if replay != nil {
+				status, body = replay.Status, replay.Body
+				return nil
+			}
+		}
 		ev, err := s.lockPublishedEvent(ctx, tx, eventID)
 		if err != nil {
 			return err
+		}
+		if mergeErr != nil {
+			return mergeErr
 		}
 		tts, err := s.ticketTypes(ctx, tx, eventID, merged)
 		if err != nil {
@@ -271,6 +297,9 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 			return err
 		}
 		if err := CheckRemaining(merged, locked); err != nil {
+			return err
+		}
+		if err := s.checkSeatsAvailable(ctx, tx, merged); err != nil {
 			return err
 		}
 		discounts := map[string]int64{} // per-ticket promo discount by ticket type id: B2 fills it; nothing else does
@@ -340,13 +369,30 @@ func (s *Service) ticketTypes(ctx context.Context, tx db.Q, eventID string, line
 // checkSeatsExist is the last 400 step: every seat of a seated line must be a seat of its
 // ticket type ("an unknown label ... returns 400 validation_error"). Seats never change
 // after create, so this reads them without a lock; whether they are free is decided under
-// the ticket type lock in fill.
+// the ticket type locks, in checkSeatsAvailable.
 func (s *Service) checkSeatsExist(ctx context.Context, tx db.Q, lines []Line) error {
 	for _, l := range lines {
 		if !l.Seated() {
 			continue
 		}
 		if err := s.events.CheckSeatsExist(ctx, tx, l.TicketTypeID, l.Seats); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSeatsAvailable is the 409 seat_unavailable step, run under the ticket type locks Create
+// holds, before the promo 409s (D24): every seat of a seated line must be available. It only
+// reads; nothing is held. Seats change only under their ticket type's lock, so the answer
+// stands until commit, and fill then takes exactly these seats (HoldSeats, which would refuse
+// a taken one too).
+func (s *Service) checkSeatsAvailable(ctx context.Context, tx db.Q, lines []Line) error {
+	for _, l := range lines {
+		if !l.Seated() {
+			continue
+		}
+		if err := s.events.CheckSeatsAvailable(ctx, tx, l.TicketTypeID, l.Seats); err != nil {
 			return err
 		}
 	}

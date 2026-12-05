@@ -42,6 +42,8 @@ type Store interface {
 	InsertSeats(ctx context.Context, q db.Q, ttID string, labels []string) error
 	Seats(ctx context.Context, q db.Q, ttID string, after int64, limit int) ([]Seat, error)
 	CountSeats(ctx context.Context, q db.Q, ttID string, keys []string) (int, error)
+	// CountAvailableSeats counts the named seats that are available; it changes nothing.
+	CountAvailableSeats(ctx context.Context, q db.Q, ttID string, keys []string) (int, error)
 	// TakeSeats moves the named seats that are available to status for orderID.
 	TakeSeats(ctx context.Context, q db.Q, ttID, orderID string, keys []string, status string) ([]string, error)
 	// TakeFirstSeat moves the first available seat to status for orderID; "" when none is.
