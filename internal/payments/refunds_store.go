@@ -12,6 +12,9 @@ type RefundStore interface {
 	// LockOrderStatus locks orderID's row (FOR NO KEY UPDATE) if it is orgID's and returns its
 	// status; found is false otherwise.
 	LockOrderStatus(ctx context.Context, q db.Q, orgID, orderID string) (status string, found bool, err error)
+	// LockMemberRole holds userID's membership of orgID FOR SHARE until the transaction ends
+	// and returns its role; found is false when userID is no longer a member.
+	LockMemberRole(ctx context.Context, q db.Q, orgID, userID string) (role string, found bool, err error)
 	// LockTickets locks the tickets of orderID among ticketIDs, in ascending id order.
 	LockTickets(ctx context.Context, q db.Q, orgID, orderID string, ticketIDs []string) ([]RefundTicket, error)
 	// LockUnvoidedTickets locks every ticket of orderID that is not void, in ascending id order.
@@ -23,8 +26,10 @@ type RefundStore interface {
 	VoidTickets(ctx context.Context, q db.Q, orgID, orderID, refundID string, ticketIDs []string) (int, error)
 	CountUnvoidedTickets(ctx context.Context, q db.Q, orgID, orderID string) (int, error)
 	SetOrderStatus(ctx context.Context, q db.Q, orgID, orderID, status string) error
-	// LedgerPage lists orgID's entries oldest first: up to limit with seq > after.
-	LedgerPage(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]LedgerEntry, error)
-	// LedgerSums is the sum of orgID's payment entries and of its refund entries.
-	LedgerSums(ctx context.Context, q db.Q, orgID string) (gross, refunded int64, err error)
+	// LedgerPage lists orgID's entries oldest first: up to limit with seq > after. all is
+	// false for a lead: then only entries whose order's event has a team in led.
+	LedgerPage(ctx context.Context, q db.Q, orgID string, all bool, led []string, after int64, limit int) ([]LedgerEntry, error)
+	// LedgerSums is the sum of the payment entries and of the refund entries LedgerPage
+	// lists, over all its pages (the same filter).
+	LedgerSums(ctx context.Context, q db.Q, orgID string, all bool, led []string) (gross, refunded int64, err error)
 }

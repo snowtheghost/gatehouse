@@ -49,7 +49,8 @@ func dbService(t *testing.T) (*pgxpool.Pool, *Service, *countingSender) {
 func emit(t *testing.T, pool *pgxpool.Pool, s *Service, orgID, eventType string, data any) {
 	t.Helper()
 	ctx := context.Background()
-	if err := db.InTx(ctx, pool, func(tx pgx.Tx) error { return s.Emit(ctx, tx, orgID, eventType, data) }); err != nil {
+	// no event: only owners' webhooks receive it, and every webhook these tests seed is an owner's
+	if err := db.InTx(ctx, pool, func(tx pgx.Tx) error { return s.Emit(ctx, tx, orgID, "", eventType, data) }); err != nil {
 		t.Fatal(err)
 	}
 }

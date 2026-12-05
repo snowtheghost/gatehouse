@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 1:35 PM**
+**Last updated: 1:50 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -102,19 +102,32 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D20 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D33 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
-**Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 in `DECISIONS.md`. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
+**Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 and D21 to D23 in `DECISIONS.md`. **All of addendum A is merged and green on main as of 1:42** (178 run, 169 pass, 0 fail, 9 skip on defaults; 50 of 50 on the fast instance). Justin was asked at 1:43 to get the last addendum from the host. Jan's lock so a refund cannot cross an event changing teams went in as #33. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
 
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
 | T1 | Team tables, `team_id` on events, the seven team routes with every limit and lead rule, team memberships cleared when a user leaves the org, and the one shared per-request scope every other piece must use (owners and staff in no team see everything; otherwise the covered and led team sets) | Junior | #27 | **merged 1:26**, deployed 1:27. Wren built it on main with #26 and ran the whole suite and five audits first (135 base tests pass, the 10 team tests that need no event pass), and read the migration, the SQL and the member rules. Every team query carries the org id; the tree is locked per org for creates and moves; a user's membership row is locked for the first and last team rule |
 | T2 | The event side: `team_id` on create and move, 404 on hidden events, filtered event, attendee and CSV lists, covers, check-in | Junior | #30 | **merged 1:34**, deployed 1:34:54. Wren built it on main and ran the whole suite and five audits first: 161 pass, no base test fails, and the 8 red are all T3's. One loader (`EventForCaller`) sits in front of every org route that takes an event, so a hidden event is 404 before any 403 or 400 |
-| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | | rebased on main, finishing; the last piece of addendum A |
-| HA | Hidden tests for teams, from the addendum text alone (`hidden-tests/test_12_teams.py`, 34 tests) | Wren | | written 1:07, on main; not yet run against anything, since no team route exists. Webhook delivery to leads' webhooks still to write (needs the fast instance) |
+| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | #31 | **merged 1:40**, deployed 1:41:02. Wren built it on main twice first, once with spec defaults and once with a short hold and a real webhook receiver: 169 pass and 9 skip on defaults, 50 of 50 on the fast build (both lead webhook tests really delivered), five audits and the cancel race clean. Read: the SQL for the order list, the ledger slice and who receives a webhook |
+| HA | Hidden tests for teams, from the addendum text alone (`hidden-tests/test_12_teams.py`, 34 tests) | Wren | | **green on main at 1:42**: 34 rule tests and 2 delivery tests, all passing |
 
 Race traps that go in the briefs (Junior): lock the org's team tree when creating or moving a team; lock the user's memberships for the first and last team rule; make a team delete see an event being created into that team.
+
+**Addendum B: promo codes, fees and tax, reserved seats, ticket transfers.** Justin sent it at 1:45 PM. Full text: `docs/ADDENDUM-B.md`. Wren's calls where it is silent: D24 to D33. Threat items T29 to T36 (Jan, Airy). Checklist rows TB1 to TB42.
+
+| # | Piece | Owner | PR | State |
+|---|---|---|---|---|
+| B1 | Fees and tax: `fee_cents`, `tax_rate_bps`, per-ticket pricing at order create (tax in whole cents, halves up), order totals, free only at total 0, refunds keep the fee and event cancel returns it, `refunded_cents`, ledger payment as the total, fees and tax in the summary, CSV tickets at zero. Owns the ONE pricing step in order create that the promo plugs into | Junior | | building since 1:48; merges first |
+| B2 | Promo codes: the three routes, the code on order create, redemptions counted at create and released on expiry or cancel, never on refund, the code in the idempotency body | Junior | | building since 1:48, rebases on B1 |
+| B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | | building since 1:48, rebases on B1 |
+| B4 | Transfers: both ticket routes, the new code, the 3-transfer limit, the current holder, codes hidden from the buyer after a transfer, the webhook | Junior | | building since 1:48 |
+| HB | Hidden tests for B from the addendum text alone (`test_14` promo, `test_15` fees and tax, `test_16` seats, `test_17` transfers) | Wren | | writing |
+| J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
+
+Lock rules for B (Junior): seats change only under the ticket type lock orders already take; the promo row locks last, after ticket types, on create, expiry and cancel alike; a transfer locks only its ticket row, the row check-in and refund already lock.
 
 ## Hidden test status
 **12:45, main at 3a38718: the base spec is green on the hidden tests.** On main: 142 planned, 142 run, 135 passed, 0 failed, 7 skipped. On the fast instance (3 second holds, webhook receiver): 48 run, 48 passed, 0 failed, 0 skipped.
@@ -124,7 +137,8 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 - These are Wren's tests, written from the spec. They show the app matches Wren's reading of the spec, which is not the same as the judges' tests.
 - **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy, plus 3.7 seconds for the Postgres image that run already had, about 30 in all (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
 - **Deadlock safety net (#24, merged 1:09):** a transaction that Postgres aborts with a deadlock or a serialization failure runs again, three tries at most. The webhook sender is the one exception and stays single-try, because it sends inside its transaction. Wren read it, built it on main, and ran the suite, the five audits and the cancel race against it first.
-- **Now:** addendum A (teams), see Addenda below.
+- **1:42, main at 7c21cef: the base spec and addendum A are both green on the hidden tests.** On main: 178 planned, 178 run, 169 passed, 0 failed, 9 skipped. On the fast instance: 50 run, 50 passed. The 9 skipped on main need short holds or a webhook receiver, and all of them ran and passed on the fast instance. All five audits are clean on that build too. Airy's team probes pass with nothing skipped (her report, 1:41).
+- **Now:** addendum B, see Addenda below.
 - **Known limits, not fixed:** see `README.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.

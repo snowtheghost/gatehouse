@@ -17,6 +17,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 )
 
 // Sender posts one signed delivery and returns the response status, or nil if there was none.
@@ -30,6 +31,7 @@ type Service struct {
 	guard     Guard
 	sender    Sender
 	retryBase time.Duration
+	teams     *teams.Service
 }
 
 // NewService returns the service with the spec's defaults: no allowed hosts, a 2 s retry
@@ -46,6 +48,29 @@ func (s *Service) WithDelivery(allowedHosts []string, retryBase time.Duration) *
 	return s
 }
 
+// WithTeams gives the routes the shared team scope (Addendum A: leads manage their own).
+func (s *Service) WithTeams(t *teams.Service) *Service {
+	s.teams = t
+	return s
+}
+
+// Manager is the 403 step of every webhook route (Addendum A, "Leads"; D16): an org owner
+// manages every webhook; staff who lead at least one team manage their own; any other staff
+// member, a former lead included, gets 403 forbidden.
+func (s *Service) Manager(ctx context.Context, orgID, userID string, role httpx.Role) (Manager, error) {
+	sc, err := s.teams.ScopeFor(ctx, s.pool, orgID, userID, role)
+	switch {
+	case err != nil:
+		return Manager{}, err
+	case sc.LeadsAll(): // an org owner
+		return Manager{}, nil
+	case sc.LeadsAny():
+		return Manager{LeadID: userID}, nil
+	default:
+		return Manager{}, apperr.ForbiddenErr()
+	}
+}
+
 // WebhookInOrg is the scoped loader for /orgs/{orgId}/webhooks/{webhookId}, else 404 (T2).
 func (s *Service) WebhookInOrg(ctx context.Context, q db.Q, orgID, webhookID string) (Webhook, error) {
 	if !ids.Plausible(webhookID) {
@@ -58,14 +83,27 @@ func (s *Service) WebhookInOrg(ctx context.Context, q db.Q, orgID, webhookID str
 	return w, err
 }
 
-// Find loads a webhook of orgID for a route, else 404.
-func (s *Service) Find(ctx context.Context, orgID, webhookID string) (Webhook, error) {
-	return s.WebhookInOrg(ctx, s.pool, orgID, webhookID)
+// Find loads a webhook of orgID for a route by userID, in the spec's error order: 404 unless
+// it is orgID's, 403 unless userID manages webhooks (Manager), 404 when it is not theirs to
+// manage (another lead's, or an owner's, for a lead).
+func (s *Service) Find(ctx context.Context, orgID, webhookID, userID string, role httpx.Role) (Webhook, error) {
+	w, err := s.WebhookInOrg(ctx, s.pool, orgID, webhookID)
+	if err != nil {
+		return w, err
+	}
+	m, err := s.Manager(ctx, orgID, userID, role)
+	if err != nil {
+		return Webhook{}, err
+	}
+	if !m.Owns(w) {
+		return Webhook{}, apperr.NotFoundf("webhook")
+	}
+	return w, nil
 }
 
-// Create registers a webhook and returns it with its secret, the only time the secret
-// leaves the server (T19).
-func (s *Service) Create(ctx context.Context, orgID, rawURL string, events []string) (Webhook, string, error) {
+// Create registers a webhook for m (an owner's, or a lead's own) and returns it with its
+// secret, the only time the secret leaves the server (T19).
+func (s *Service) Create(ctx context.Context, orgID string, m Manager, rawURL string, events []string) (Webhook, string, error) {
 	u, err := ParseURL(rawURL)
 	if err != nil {
 		return Webhook{}, "", err
@@ -77,13 +115,15 @@ func (s *Service) Create(ctx context.Context, orgID, rawURL string, events []str
 	if err := s.guard.CheckRegistration(ctx, u.Hostname()); err != nil {
 		return Webhook{}, "", apperr.Invalid("url must not point to a private, loopback, link-local or metadata address")
 	}
-	w := Webhook{ID: ids.New(ids.Webhook), OrgID: orgID, URL: rawURL, Events: events, Secret: hex.EncodeToString(ids.Secret(32))}
+	w := Webhook{ID: ids.New(ids.Webhook), OrgID: orgID, URL: rawURL, Events: events, Secret: hex.EncodeToString(ids.Secret(32)),
+		LeadUserID: m.Lead()}
 	w, err = s.store.InsertWebhook(ctx, s.pool, w)
 	return w, w.Secret, err
 }
 
-func (s *Service) List(ctx context.Context, orgID string, page httpx.PageReq) ([]Webhook, error) {
-	return s.store.ListWebhooks(ctx, s.pool, orgID, page)
+// List is every webhook of orgID for an owner, leads' included (D16); a lead's own for a lead.
+func (s *Service) List(ctx context.Context, orgID string, m Manager, page httpx.PageReq) ([]Webhook, error) {
+	return s.store.ListWebhooks(ctx, s.pool, orgID, m.Lead(), page)
 }
 
 // Delete removes the webhook; nothing more is delivered to it.
@@ -99,14 +139,16 @@ func (s *Service) Deliveries(ctx context.Context, orgID, webhookID string, page 
 	return s.store.ListDeliveries(ctx, s.pool, orgID, webhookID, page)
 }
 
-// Emit records one logical webhook event inside the caller's transaction tx: one outbox
-// row per webhook of orgID subscribed to eventType, all sharing one event id (the "id" the
-// receiver sees, the same on every retry). If tx rolls back, nothing is sent; if it commits,
+// Emit records one logical webhook event about the event eventID inside the caller's
+// transaction tx: one outbox row per webhook of orgID subscribed to eventType that receives
+// it (an owner's always; a lead's only if its lead leads eventID now, Addendum A), all
+// sharing one event id (the "id" the receiver sees, the same on every retry). Who receives
+// it is decided here, in tx, "when the event fires". If tx rolls back, nothing is sent; if it commits,
 // the delivery worker sends each row. It never does network I/O, so it can't slow or fail
 // the request. data is the API objects for the resource, e.g. map[string]any{"order": o};
 // every "code" field is stripped from it, at any depth (T17).
-func (s *Service) Emit(ctx context.Context, tx db.Q, orgID, eventType string, data any) error {
-	hooks, err := s.store.SubscribedIDs(ctx, tx, orgID, eventType)
+func (s *Service) Emit(ctx context.Context, tx db.Q, orgID, eventID, eventType string, data any) error {
+	hooks, err := s.store.SubscribedIDs(ctx, tx, orgID, eventID, eventType)
 	if err != nil || len(hooks) == 0 {
 		return err
 	}
@@ -114,13 +156,13 @@ func (s *Service) Emit(ctx context.Context, tx db.Q, orgID, eventType string, da
 	if err != nil {
 		return err
 	}
-	eventID := ids.New("whevt")
-	payload, err := json.Marshal(Payload{ID: eventID, Type: eventType, CreatedAt: clock.T(clock.Now()), Data: clean})
+	whEventID := ids.New("whevt") // the delivered body's "id", not the Gatehouse event eventID
+	payload, err := json.Marshal(Payload{ID: whEventID, Type: eventType, CreatedAt: clock.T(clock.Now()), Data: clean})
 	if err != nil {
 		return err
 	}
 	for _, h := range hooks {
-		if err := s.store.InsertOutbox(ctx, tx, ids.New(ids.WebhookEv), eventID, h, orgID, eventType, payload); err != nil {
+		if err := s.store.InsertOutbox(ctx, tx, ids.New(ids.WebhookEv), whEventID, h, orgID, eventType, payload); err != nil {
 			return err
 		}
 	}

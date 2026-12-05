@@ -51,6 +51,28 @@ type Webhook struct {
 	Events    []string   `json:"events"`
 	Secret    string     `json:"-"`
 	CreatedAt clock.Time `json:"created_at"`
+	// LeadUserID is the lead who created the webhook, nil when an org owner did (Addendum A).
+	LeadUserID *string `json:"-"`
+}
+
+// Manager is who manages webhooks on one request (Addendum A, "Leads"; D16): an org owner
+// manages every webhook of the org; a lead manages only the webhooks they created.
+type Manager struct {
+	LeadID string // the lead's user id; "" for an org owner
+}
+
+// Lead is the owner of a webhook m creates: nil for an org owner (it receives everything).
+func (m Manager) Lead() *string {
+	if m.LeadID == "" {
+		return nil
+	}
+	return &m.LeadID
+}
+
+// Owns reports whether m may see w, delete it and read its deliveries. Another lead's
+// webhook, or an owner's, is 404 to a lead: it is not theirs to know about.
+func (m Manager) Owns(w Webhook) bool {
+	return m.LeadID == "" || w.LeadUserID != nil && *w.LeadUserID == m.LeadID
 }
 
 // Delivery is one attempt to deliver one event to one webhook.

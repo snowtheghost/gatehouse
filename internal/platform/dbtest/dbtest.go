@@ -60,6 +60,18 @@ func Member(t *testing.T, pool *pgxpool.Pool, orgID, userID, role string) {
 	exec(t, pool, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)`, orgID, userID, role)
 }
 
+// Team creates a root team of orgID.
+func Team(t *testing.T, pool *pgxpool.Pool, orgID string) string {
+	id := ids.New("team") // the prefix teams.Service.Create uses (teams.idPrefix)
+	exec(t, pool, `INSERT INTO teams (id, org_id, name) VALUES ($1, $2, 'Seed')`, id, orgID)
+	return id
+}
+
+// TeamMember adds userID (already a member of orgID) to teamID as role ("lead" or "member").
+func TeamMember(t *testing.T, pool *pgxpool.Pool, orgID, teamID, userID, role string) {
+	exec(t, pool, `INSERT INTO team_members (team_id, org_id, user_id, role) VALUES ($1, $2, $3, $4)`, teamID, orgID, userID, role)
+}
+
 func Event(t *testing.T, pool *pgxpool.Pool, orgID, status string) string {
 	id := ids.New(ids.Event)
 	start := time.Now().Add(30 * 24 * time.Hour)

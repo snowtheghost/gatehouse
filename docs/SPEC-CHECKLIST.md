@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 1:35 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 1:50 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -117,38 +117,86 @@ States (updated 1:35 PM by Wren, from runs against main): `green` means every cl
 | H9 | Events: `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled` | 5 to 9, 12 | 08 | green: all five delivered (test 08 on the fast instance, 12:44) |
 
 ## Addendum A: teams
-Full text: `docs/ADDENDUM-A.md`. Released to us at 1:00 PM. Hidden tests: `hidden-tests/test_12_teams.py`.
+Full text: `docs/ADDENDUM-A.md`. Released to us at 1:00 PM. Hidden tests: `hidden-tests/test_12_teams.py` (34, the rules) and `hidden-tests/test_13_team_webhooks.py` (2, what a lead's webhook receives; needs the fast instance).
 
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| TA1 | `POST /teams`: owner creates root teams; the lead of a team or of any ancestor creates child teams under it; other staff 403; `201 {team}` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA2 | `GET /teams`: any org member, paginated, each with `id`, `name`, `parent_team_id` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA3 | `PATCH /teams/{id}`: owner only, `name` and/or `parent_team_id`, `200 {team}` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA4 | `DELETE /teams/{id}`: owner only, `204`; `409 team_not_empty` with child teams or events; removes its memberships | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA5 | `GET /teams/{id}/members`: any org member, paginated `{user, role}` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA6 | `POST /teams/{id}/members` `user_id`, `role` (`lead` or `member`): `201 {team_id, user, role}`; user must be an org member, else 404; already in that team `409 already_member` whatever the role | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA7 | `DELETE /teams/{id}/members/{userId}`: `204`; not in it 404 | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA8 | Owners add and remove anywhere. A lead adds and removes members and leads in any team of their subtree, but can only add users already in a team of that subtree | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA9 | Only an owner can add a user to their first team or remove a user from their last team; a lead who tries gets 403, removing themselves included | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA10 | Staff without the right to manage a team get 403; teams of other orgs are 404 | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA11 | Teams nest up to 5 levels (root is 1); creating or moving so that any team would be deeper is `400 team_too_deep` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA12 | A parent that is the team itself or a descendant is `400 team_cycle` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA13 | Removing a user from the org removes them from all its teams | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA14 | Events carry `team_id` on every event object, null when none; settable on create and update; must be a team of the same org, else 404 | T2 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA15 | On create: staff in teams may set no team or a team they would cover (else 403, D13); staff in no team may set any team | T2 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA16 | Changing an event's team: owner, or leading both the current and the new team; leads cannot move to no team; anyone else who can see the event gets 403 | T2 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA17 | Owners keep full access; owners in teams are unaffected | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA18 | Staff in no team keep access to every event | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA19 | Staff in at least one team see and manage only events they cover (no team, or a team in the subtree of one of theirs); never up or sideways | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
-| TA20 | Events they can't see are 404 on every route that takes an event or something inside it: event, ticket types, publish, orders, tickets, check-in, attendees, CSV import and export, covers | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
-| TA21 | Event lists, attendee lists, order lists, the ledger and CSV exports are filtered by the same rule | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
-| TA22 | Public routes and buyers' own orders and tickets are not affected | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
-| TA23 | A lead can refund orders of events they lead (403 on ones they cover but don't lead, D15) | T3 | 12 | - |
-| TA24 | A lead can view the ledger: only entries for events they lead, and `summary` covers the same entries | T3 | 12 | - |
-| TA25 | A lead can create, list and delete webhooks; sees and deletes only their own; their webhook receives only events for events they lead when the event fires; owner webhooks receive everything | T3 | 12 | - |
-| TA26 | A lead whose membership is removed keeps their webhooks, which receive nothing until they lead again | T3 | 12 | - |
-| TA27 | When a staff member leaves their last team they see every event again | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
-| TA28 | New codes: 400 `team_too_deep`, `team_cycle`; 409 `team_not_empty`, `already_member` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
+| TA1 | `POST /teams`: owner creates root teams; the lead of a team or of any ancestor creates child teams under it; other staff 403; `201 {team}` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA2 | `GET /teams`: any org member, paginated, each with `id`, `name`, `parent_team_id` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA3 | `PATCH /teams/{id}`: owner only, `name` and/or `parent_team_id`, `200 {team}` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA4 | `DELETE /teams/{id}`: owner only, `204`; `409 team_not_empty` with child teams or events; removes its memberships | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA5 | `GET /teams/{id}/members`: any org member, paginated `{user, role}` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA6 | `POST /teams/{id}/members` `user_id`, `role` (`lead` or `member`): `201 {team_id, user, role}`; user must be an org member, else 404; already in that team `409 already_member` whatever the role | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA7 | `DELETE /teams/{id}/members/{userId}`: `204`; not in it 404 | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA8 | Owners add and remove anywhere. A lead adds and removes members and leads in any team of their subtree, but can only add users already in a team of that subtree | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA9 | Only an owner can add a user to their first team or remove a user from their last team; a lead who tries gets 403, removing themselves included | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA10 | Staff without the right to manage a team get 403; teams of other orgs are 404 | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA11 | Teams nest up to 5 levels (root is 1); creating or moving so that any team would be deeper is `400 team_too_deep` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA12 | A parent that is the team itself or a descendant is `400 team_cycle` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA13 | Removing a user from the org removes them from all its teams | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA14 | Events carry `team_id` on every event object, null when none; settable on create and update; must be a team of the same org, else 404 | T2 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA15 | On create: staff in teams may set no team or a team they would cover (else 403, D13); staff in no team may set any team | T2 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA16 | Changing an event's team: owner, or leading both the current and the new team; leads cannot move to no team; anyone else who can see the event gets 403 | T2 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA17 | Owners keep full access; owners in teams are unaffected | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA18 | Staff in no team keep access to every event | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA19 | Staff in at least one team see and manage only events they cover (no team, or a team in the subtree of one of theirs); never up or sideways | T2, T3 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA20 | Events they can't see are 404 on every route that takes an event or something inside it: event, ticket types, publish, orders, tickets, check-in, attendees, CSV import and export, covers | T2, T3 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA21 | Event lists, attendee lists, order lists, the ledger and CSV exports are filtered by the same rule | T2, T3 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA22 | Public routes and buyers' own orders and tickets are not affected | T2, T3 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA23 | A lead can refund orders of events they lead (403 on ones they cover but don't lead, D15) | T3 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA24 | A lead can view the ledger: only entries for events they lead, and `summary` covers the same entries | T3 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA25 | A lead can create, list and delete webhooks; sees and deletes only their own; their webhook receives only events for events they lead when the event fires; owner webhooks receive everything | T3 | 12, 13 | green on main 7c21cef (Wren, 1:42) |
+| TA26 | A lead whose membership is removed keeps their webhooks, which receive nothing until they lead again | T3 | 12, 13 | green on main 7c21cef (Wren, 1:42) |
+| TA27 | When a staff member leaves their last team they see every event again | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+| TA28 | New codes: 400 `team_too_deep`, `team_cycle`; 409 `team_not_empty`, `already_member` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+
+## Addendum B: promo codes, fees and tax, seats, transfers
+Full text: `docs/ADDENDUM-B.md`. Released to us at 1:45 PM. Hidden tests: `hidden-tests/test_14_promo.py`, `test_15_fees_tax.py`, `test_16_seats.py`, `test_17_transfers.py`.
+
+| # | Rule | Piece | Test | State |
+|---|---|---|---|---|
+| TB1 | `POST /promo-codes` owner, staff: `201 {promo_code}`; `code` 4 to 32 letters, digits, hyphens, returned upper case, unique in the event without case, else `409 promo_code_taken` | B2 | 14 | - |
+| TB2 | `discount_type` `percent` or `amount`; `discount_value` integer, 1 to 100 for percent, at least 1 for amount; `max_redemptions` optional integer of at least 1, null unlimited; `active` defaults true | B2 | 14 | - |
+| TB3 | `ticket_type_ids` optional list of this event's ticket types; omitted or empty means all; another event's ticket type 400 | B2 | 14 | - |
+| TB4 | `starts_at`, `ends_at` optional UTC; `ends_at` after `starts_at`. Responses include `id`, `redemptions`, `created_at` | B2 | 14 | - |
+| TB5 | `GET /promo-codes` paginated; `PATCH` changes only `max_redemptions`, `ends_at`, `active`, any other field 400; lowering below `redemptions` is `409 max_redemptions_below_used`; no delete | B2 | 14 | - |
+| TB6 | Order create takes an optional `promo_code`. Unknown for this event, inactive, outside its window, or applying to no ticket type in the order: `400 invalid_promo_code`, the same message for all four | B2 | 14 | - |
+| TB7 | Reached `max_redemptions`: `409 promo_code_exhausted`. Same user again while their first order is pending or was paid: `409 promo_code_already_used` | B2 | 14 | - |
+| TB8 | One redemption per order, counted from creation; released when the order expires or is cancelled before payment; a refund never releases it | B2 | 14 (fast) | - |
+| TB9 | `max_redemptions` never exceeded and no user redeems twice when many orders arrive at once | B2 | 14 | - |
+| TB10 | The promo code is part of the idempotency body: same key with a different code, or a code where there was none, is `409 idempotency_conflict`; a replay is not another redemption | B2 | 14 | - |
+| TB11 | Waitlist promotions never use promo codes | B2 | 14 | - |
+| TB12 | Promo routes follow addendum A: 404 for staff in teams on events they do not cover | B2 | 14 | - |
+| TB13 | Ticket type `fee_cents` 0 to 100,000,000, default 0, on create and PATCH; event `tax_rate_bps` 0 to 2,500, default 0, on create and PATCH; both on public responses | B1 | 15 | - |
+| TB14 | Each ticket stores `price_paid_cents` (price minus promo discount), `fee_cents`, `tax_cents` = (price paid + fee) x bps / 10,000 rounded to the nearest cent, halves up | B1 | 15 | - |
+| TB15 | Promo discount per ticket: `floor(price x value / 100)` for percent, `min(value, price)` for amount, only on eligible ticket types, never on fees | B1, B2 | 14, 15 | - |
+| TB16 | Orders return `subtotal_cents`, `discount_cents`, `fees_cents`, `tax_cents`, `total_cents` (= subtotal - discount + fees + tax), each the sum over tickets | B1 | 15 | - |
+| TB17 | An order is free only when its total is 0; price 0 with a fee is not free | B1 | 15 | - |
+| TB18 | Changing a price, a fee or the tax rate never changes existing orders | B1 | 15 | - |
+| TB19 | CSV import tickets cost nothing: price, fee and tax all 0 | B1 | 15 | - |
+| TB20 | A refund returns price paid + tax per ticket, never the fee. Event cancel returns price paid + fee + tax. Each void ticket records `refunded_cents`; a refund's `amount_cents` is their sum | B1 | 15 | - |
+| TB21 | Ledger: a `payment` entry is the order total; `summary` gains `fees_cents` and `tax_cents` (charged and not refunded, D28); `refunded_cents` is the sum over void tickets | B1 | 15 | - |
+| TB22 | Seated ticket type: created with `seats` (1 to 5,000 labels of 1 to 10 letters, digits, hyphens, unique without case) instead of `quantity`; both or neither 400; `quantity` is the count; `seated` on every ticket type response; `remaining` is the available seats | B3 | 16 | - |
+| TB23 | PATCH with `seats` or `quantity` on a seated type is 400 | B3 | 16 | - |
+| TB24 | `GET /events/{id}/ticket-types/{ttId}/seats`: anyone, published events, paginated `{label, status}` in creation order; status `available`, `held`, `sold`; freed seats are available again | B3 | 16 | - |
+| TB25 | An order line for a seated type sends `seats`; `quantity` on a seated type, `seats` on an unseated one, an unknown label or the same seat twice is `400 validation_error`; `max_per_order` counts seats | B3 | 16 | - |
+| TB26 | Any requested seat not available: nothing held, `409 seat_unavailable` | B3 | 16 | - |
+| TB27 | Seat order in a line does not make an idempotency body different | B3 | 16 | - |
+| TB28 | Tickets carry `seat` (null when unseated); check-in, attendee lists and CSV exports show it; the export has a `seat` column after `ticket_type` | B3 | 16 | - |
+| TB29 | A seat is never held or sold twice; overlapping orders at once each get a normal answer | B3 | 16 | - |
+| TB30 | Waitlist on a seated type: a freed seat goes to the first in line as a pending order for that seat | B3 | 16 (fast) | - |
+| TB31 | CSV import rows for a seated ticket type are invalid and reported in `errors` | B3 | 16 | - |
+| TB32 | `GET /api/tickets/{id}` and `POST /api/tickets/{id}/transfer`: the current holder only (email match without case); anyone else 404, the buyer included once it has moved on | B4 | 17 | - |
+| TB33 | Only a valid ticket transfers: void `409 ticket_void`, checked in `409 ticket_checked_in`; event not published or already started `409 transfer_closed` | B4 | 17 | - |
+| TB34 | `to_email` must be a valid email and not the holder's own, else 400; the recipient needs no account | B4 | 17 | - |
+| TB35 | At most 3 transfers; the fourth is `409 transfer_limit_reached` | B4 | 17 | - |
+| TB36 | A transfer sets `holder_email`, issues a new `code`, adds 1 to `transfer_count`; id, order, seat and cost stay; the old code is 404 at check-in at once | B4 | 17 | - |
+| TB37 | The new holder sees the ticket in `/me/tickets`; the previous holder does not | B4 | 17 | - |
+| TB38 | `ticket.transferred` webhook: the ticket without its code, plus `from_email` and `to_email`; accepted as a webhook event type | B4 | 17 (fast) | - |
+| TB39 | The buyer's order views show every ticket, without `code` for tickets someone else holds, with `holder_email`; owners and staff still see codes; attendee lists and exports show the current holder | B4 | 17 | - |
+| TB40 | Races: transfer against check-in, refund and another transfer each have exactly one winner | B4 | 17 | - |
+| TB41 | A transferred ticket that is refunded is void for its new holder; the refund goes to the buyer | B4 | 17 | - |
+| TB42 | New codes: 400 `invalid_promo_code`; 409 `promo_code_taken`, `promo_code_exhausted`, `promo_code_already_used`, `max_redemptions_below_used`, `seat_unavailable`, `transfer_closed`, `transfer_limit_reached` | B1 to B4 | 14 to 17 | - |
 
 ## Non-functional
 | # | Rule | Piece | Test | State |

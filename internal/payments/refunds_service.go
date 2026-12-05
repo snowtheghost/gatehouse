@@ -13,8 +13,10 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/orders"
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
+	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/idem"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/waitlist"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
@@ -29,10 +31,11 @@ type Refunds struct {
 	events   *events.Service
 	waitlist *waitlist.Service
 	webhooks *webhooks.Service
+	teams    *teams.Service
 }
 
-func NewRefunds(pool *pgxpool.Pool, store RefundStore, pay *Service, ord *orders.Service, ev *events.Service, wl *waitlist.Service, wh *webhooks.Service) *Refunds {
-	return &Refunds{pool: pool, store: store, pay: pay, orders: ord, events: ev, waitlist: wl, webhooks: wh}
+func NewRefunds(pool *pgxpool.Pool, store RefundStore, pay *Service, ord *orders.Service, ev *events.Service, wl *waitlist.Service, wh *webhooks.Service, tm *teams.Service) *Refunds {
+	return &Refunds{pool: pool, store: store, pay: pay, orders: ord, events: ev, waitlist: wl, webhooks: wh, teams: tm}
 }
 
 // refundIdemScope names refunds in the idempotency table (keys are per user and scope).
@@ -44,30 +47,111 @@ type RefundView struct {
 	Order  orders.Order `json:"order"`
 }
 
-// Order is the scoped loader for /orgs/{orgId}/orders/{orderId}: 404 unless the order is orgID's.
-func (s *Refunds) Order(ctx context.Context, orgID, orderID string) (orders.Order, error) {
-	return s.orders.OrderInOrg(ctx, s.pool, orgID, orderID)
+// Order is the scoped loader of the refund route, in the spec's error order: 404 unless the
+// order is orgID's and userID covers its event, then 403 unless they lead it (mayRefund).
+// The roles admit staff; this is where they are decided first. It reads without locks, so
+// it only fixes the error order: Refund decides again in its transaction, under the locks
+// of the caller's membership and the event (mayRefundLocked), and that is the check that counts.
+func (s *Refunds) Order(ctx context.Context, orgID, orderID, userID string, role httpx.Role) (orders.Order, error) {
+	o, err := s.orders.OrderInOrg(ctx, s.pool, orgID, orderID)
+	if err != nil {
+		return o, err
+	}
+	return o, s.mayRefund(ctx, s.pool, orgID, userID, role, o.EventID)
 }
 
-// Refund refunds ticketIDs of orderID (orgID's, already loaded through Order) for the owner
-// userID, idempotently under key, and returns the response to send: the new refund's (201),
-// or the stored one when the same request with this key already succeeded. All in ONE
-// transaction, so any failure refunds nothing and leaves the key unused (T12):
+// mayRefund is who may refund an order of eventID (Addendum A, "Leads"; D15): 404 when
+// userID does not cover the event (rule 8), 403 when they cover it but do not lead it (a
+// member, staff in no team, or an event with no team); nil for its leads and every owner.
+func (s *Refunds) mayRefund(ctx context.Context, q db.Q, orgID, userID string, role httpx.Role, eventID string) error {
+	sc, err := s.teams.ScopeFor(ctx, q, orgID, userID, role)
+	if err != nil {
+		return err
+	}
+	ev, err := s.events.EventForScope(ctx, q, sc, orgID, eventID) // T2's scoped loader: not covered is 404
+	if err != nil {
+		return err
+	}
+	if !sc.Leads(ev.TeamID) {
+		return apperr.ForbiddenErr()
+	}
+	return nil
+}
+
+// mayRefundLocked is mayRefund inside the refund's transaction tx, and the authoritative
+// check: it locks the event row FOR SHARE first, then reads userID's scope in tx and decides
+// on the locked row (404 unless they cover it, 403 unless they lead it). A team move (events
+// Patch, FOR NO KEY UPDATE on the same row) either commits first, and this sees the new
+// team, or waits until the refund commits: a refund never completes for an event the
+// caller no longer leads when it commits. FOR SHARE, not FOR KEY SHARE, which a move would
+// not wait for.
+func (s *Refunds) mayRefundLocked(ctx context.Context, tx db.Q, orgID, userID string, role httpx.Role, eventID string) error {
+	ev, err := s.events.ShareEvent(ctx, tx, orgID, eventID)
+	if err != nil {
+		return err
+	}
+	sc, err := s.teams.ScopeFor(ctx, tx, orgID, userID, role)
+	if err != nil {
+		return err
+	}
+	if !sc.Covers(ev.TeamID) {
+		return apperr.NotFoundf("event") // hidden, not forbidden (rule 8), as EventForScope
+	}
+	if !sc.Leads(ev.TeamID) {
+		return apperr.ForbiddenErr()
+	}
+	return nil
+}
+
+// LedgerScope is the 403 step of the ledger (D16): an owner or a lead gets their scope,
+// staff who lead nothing (a former lead included) get 403.
+func (s *Refunds) LedgerScope(ctx context.Context, orgID, userID string, role httpx.Role) (teams.Scope, error) {
+	sc, err := s.teams.ScopeFor(ctx, s.pool, orgID, userID, role)
+	if err == nil && !sc.LeadsAny() {
+		return sc, apperr.ForbiddenErr()
+	}
+	return sc, err
+}
+
+// Refund refunds ticketIDs of o (orgID's, already loaded through Order) for userID, an owner
+// or a lead of its event, idempotently under key, and returns the response to send: the new
+// refund's (201), or the stored one when the same request with this key already succeeded.
+// All in ONE transaction, so any failure refunds nothing and leaves the key unused (T12):
 //
-//  1. lock the order row: refunds of one order run one at a time;
-//  2. claim the key: a replay returns the stored response, another request is 409;
-//  3. 409 invalid_order_state unless the order is paid or partially_refunded;
-//  4. lock the named tickets of this order (ascending id), then 400 unless every one is
+//  0. lock userID's membership row (FOR SHARE) and read its role. Removing a lead from a
+//     team waits for this refund, or this refund sees them gone;
+//  1. lock the event row (FOR SHARE) and decide again, against it, who may refund
+//     (mayRefundLocked: 404 or 403). Moving the event to another team waits for this
+//     refund, or this refund sees it moved. With step 0: never a refund authorised by a
+//     lead-ship that ended before it committed, and order.refunded goes to their webhook
+//     exactly when it ran. The event comes before the order, as in event cancel (event,
+//     then its orders) and order creation (event, then ticket types);
+//  2. lock the order row: refunds of one order run one at a time;
+//  3. claim the key: a replay returns the stored response, another request is 409;
+//  4. 409 invalid_order_state unless the order is paid or partially_refunded;
+//  5. lock the named tickets of this order (ascending id), then 400 unless every one is
 //     this order's, 409 already_refunded for a void one, 409 ticket_checked_in for a
 //     checked-in one: every ticket is checked before anything changes;
-//  5. refundTickets: void, release, ledger entry, order status, order.refunded.
-func (s *Refunds) Refund(ctx context.Context, userID, orgID, orderID, key string, ticketIDs []string) (status int, body []byte, err error) {
+//  6. refundTickets: void, release, ledger entry, order status, order.refunded.
+func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Order, key string, ticketIDs []string) (status int, body []byte, err error) {
+	orderID := o.ID
 	requested := CanonicalTicketIDs(ticketIDs)
 	hash := idem.Hash(struct {
 		OrderID   string   `json:"order_id"`
 		TicketIDs []string `json:"ticket_ids"`
 	}{orderID, requested})
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		status, body = 0, nil // InTx may run fn again: nothing from a failed run counts
+		role, member, err := s.store.LockMemberRole(ctx, tx, orgID, userID)
+		if err != nil {
+			return err
+		}
+		if !member {
+			return apperr.NotFoundf("order")
+		}
+		if err := s.mayRefundLocked(ctx, tx, orgID, userID, httpx.Role(role), o.EventID); err != nil {
+			return err
+		}
 		st, found, err := s.store.LockOrderStatus(ctx, tx, orgID, orderID)
 		if err != nil {
 			return err
@@ -182,15 +266,17 @@ func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID str
 		return RefundView{}, err
 	}
 	v := RefundView{Refund: r, Order: o}
-	return v, s.webhooks.Emit(ctx, tx, orgID, webhooks.OrderRefunded, v)
+	return v, s.webhooks.Emit(ctx, tx, orgID, o.EventID, webhooks.OrderRefunded, v)
 }
 
-// Ledger is one page of orgID's ledger, oldest first, with the summary of the whole org.
-func (s *Refunds) Ledger(ctx context.Context, orgID string, after int64, fetch int) ([]LedgerEntry, LedgerSummary, error) {
-	entries, err := s.store.LedgerPage(ctx, s.pool, orgID, after, fetch)
+// Ledger is one page of orgID's ledger as sc sees it, oldest first, with the summary of
+// every entry sc sees: the whole org for an owner; for a lead, the entries whose order's
+// event they lead, on every page (Addendum A: "summary covers the same entries").
+func (s *Refunds) Ledger(ctx context.Context, orgID string, sc teams.Scope, after int64, fetch int) ([]LedgerEntry, LedgerSummary, error) {
+	entries, err := s.store.LedgerPage(ctx, s.pool, orgID, sc.LeadsAll(), sc.LedIDs(), after, fetch)
 	if err != nil {
 		return nil, LedgerSummary{}, err
 	}
-	gross, refunded, err := s.store.LedgerSums(ctx, s.pool, orgID)
+	gross, refunded, err := s.store.LedgerSums(ctx, s.pool, orgID, sc.LeadsAll(), sc.LedIDs())
 	return entries, NewLedgerSummary(gross, refunded), err
 }

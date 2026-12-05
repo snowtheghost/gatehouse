@@ -123,6 +123,15 @@ func (PG) LockEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event, 
 		FOR NO KEY UPDATE`, orgID, eventID))
 }
 
+// ShareEvent holds the event row FOR SHARE: it blocks LockEvent's FOR NO KEY UPDATE (a team
+// move, a cancel) until the transaction ends. FOR KEY SHARE would not: it is compatible with
+// FOR NO KEY UPDATE. Other FOR SHARE holders (orders being created) and foreign-key checks
+// on the event are not blocked.
+func (PG) ShareEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event, error) {
+	return scanEvent(q.QueryRow(ctx, `SELECT `+eventCols+` FROM events e WHERE e.org_id = $1 AND e.id = $2
+		FOR SHARE`, orgID, eventID))
+}
+
 // UpdateEvent writes e's fields, its team included (errNoTeam as in InsertEvent).
 func (PG) UpdateEvent(ctx context.Context, q db.Q, orgID string, e Event) (Event, error) {
 	out, err := scanEvent(q.QueryRow(ctx, `UPDATE events AS e SET title = $3, description = $4, timezone = $5,
