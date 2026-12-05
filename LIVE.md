@@ -15,7 +15,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 10:45 | spec released, repo's first commit 10:45:10 |
 | 1:00 PM | addendum A (teams) arrived; base spec was green on the hidden tests at 12:45 |
 | when base + addendum 1 are green | Justin asks the host for the second addendum (extra points) |
-| as early as we are clean | final commit (earlier scores higher), repo public, email sent |
+| the moment we are done and clean | final commit, repo public, email sent (Justin, 1:06: "We will email when we're done, not at 7") |
 | 7:00 PM | hard stop: commits after this are ignored |
 
 ## How we're scored (100)
@@ -102,17 +102,17 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D18 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (D1 to D19 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
-**Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D18 in `DECISIONS.md`. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
+**Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 in `DECISIONS.md`. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
 
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
 | T1 | Team tables, `team_id` on events, the seven team routes with every limit and lead rule, team memberships cleared when a user leaves the org, and the one shared per-request scope every other piece must use (owners and staff in no team see everything; otherwise the covered and led team sets) | Junior | | building since 1:02, alone first |
-| T2 | The event side: `team_id` on create and move, 404 on hidden events, filtered event, attendee and CSV lists, covers, check-in | Junior | | after T1 |
-| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | | after T1, beside T2 |
-| HA | Hidden tests for teams, from the addendum text alone (`hidden-tests/test_12_teams.py`) | Wren | | writing |
+| T2 | The event side: `team_id` on create and move, 404 on hidden events, filtered event, attendee and CSV lists, covers, check-in | Junior | | building since 1:07 against T1's scope, rebases when T1 lands |
+| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | | building since 1:07 against T1's scope, rebases when T1 lands |
+| HA | Hidden tests for teams, from the addendum text alone (`hidden-tests/test_12_teams.py`, 34 tests) | Wren | | written 1:07, on main; not yet run against anything, since no team route exists. Webhook delivery to leads' webhooks still to write (needs the fast instance) |
 
 Race traps that go in the briefs (Junior): lock the org's team tree when creating or moving a team; lock the user's memberships for the first and last team rule; make a team delete see an event being created into that team.
 
