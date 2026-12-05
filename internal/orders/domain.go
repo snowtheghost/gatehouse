@@ -169,6 +169,13 @@ func CheckRemaining(lines []Line, locked map[string]events.TicketType) error {
 	return nil
 }
 
+// MayCommitAsync reports whether the transaction that creates o may commit without waiting
+// for its WAL to reach disk: only when o is a pending hold. A hold carries no money and no
+// tickets; a crash that loses it loses its held units and its idempotency key with it (one
+// transaction), so nothing is left inconsistent. A free order is paid with tickets at once
+// and always waits for disk, like every other write (Wren 12:23).
+func MayCommitAsync(o Order) bool { return o.Status == Pending }
+
 // NewOrder builds the order for checked lines, priced from their ticket types. A total of 0
 // is paid at once (tickets issued now, nothing held); otherwise it is pending and holds its
 // units until now + hold.

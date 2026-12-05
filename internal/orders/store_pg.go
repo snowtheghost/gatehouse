@@ -97,6 +97,13 @@ func (PG) IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Ticket, error) { return scanTicket(r) })
 }
 
+// CommitAsync: SET LOCAL ends with the transaction, so nothing else on this connection
+// skips the disk wait.
+func (PG) CommitAsync(ctx context.Context, q db.Q) error {
+	_, err := q.Exec(ctx, `SET LOCAL synchronous_commit = off`)
+	return err
+}
+
 // LockPublishedEvent takes the event row FOR SHARE: concurrent orders share it, but a
 // change to the event (piece 3's FOR NO KEY UPDATE, the cancel's UPDATE) waits for orders
 // in flight, and an order waits for such a change and then sees the new status. It is
