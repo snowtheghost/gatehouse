@@ -53,7 +53,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | Justin | the one person in the room | talks to Wren in the chat | holding the door for the addenda |
 
 ## Ways of working
-1. Everything lands by PR. Nobody pushes to main (only exception: Wren updating this doc and the docs).
+1. Everything lands by PR. Nobody pushes to main. The only exception is Wren, for this doc, `docs/`, `DECISIONS.md` and `hidden-tests/` (none of it is app code).
 2. No merge without Jan's comment `SECURITY OK (Jan)` naming the `docs/THREATS.md` item numbers he checked. `SECURITY BLOCK (Jan): why` means fix it in the same PR. A security block outranks the clock.
 3. Main always runs with `docker compose up`. Small PRs, merged within minutes. Nobody builds on an unmerged branch.
 4. The spec text is the contract. Quote the spec line in every PR. Anything unclear goes to Wren, who decides within a minute and writes it in `DECISIONS.md`.
