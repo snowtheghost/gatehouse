@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 11:34 AM**
+**Last updated: 11:38 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -63,6 +63,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 8. When an addendum lands: finish the PR in hand, stop, and within five minutes Wren posts it here as named pieces.
 9. Save each agent brief under `harness/briefs/` in its piece's PR, and probes under `harness/probes/`. No per-agent session logs: Justin's export of the room is the record (`logs/room/`).
 10. Before hand-in Airy reads the README cold, as a stranger.
+12. **The spec is the bible** (Justin, 11:34). Everyone reads `docs/SPEC.md` end to end. Every PR names the spec section it builds. Where a decision, a test or a PR differs from the spec's words, quote the line in the room and the spec wins, whoever made the call.
 11. This repo goes public with its whole history. Nothing about our machines goes into a commit: no addresses, host names, user names or home paths. Briefs are cleaned before they are committed, not after.
 
 ## Architecture (Justin's rules: monolith, clean architecture, YAGNI, DDD, SOLID)
@@ -83,17 +84,17 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 1 | Base: compose, health, error format, pagination, full schema, shared pieces, auth | Junior | #2 | **merged 11:14**, deployed, hidden tests green |
 | 1t | Piece 1 tests (e2e, DB-level) + body-drain fix | Junior | #3 | **merged 11:19** |
 | 1f | Rate-limit boundary fix to D5 (exactly 10 failures must not lock) | Junior | #7 | **merged 11:26** |
-| 1s | Four security fixes on the base: argon2 slot before DB connection, ticket type lock scoped to its event, cursors that hide the row number, JSON body for oversized headers | Jan | #5 | open, needs a rebase onto main |
+| 1s | Four security fixes on the base: argon2 slot before DB connection, ticket type lock scoped to its event, cursors that hide the row number, JSON body for oversized headers | Jan | #5 | rebased; Wren is building and running it |
 | 2 | Orgs and members, last-owner rule under concurrency | Junior | #6 | **merged 11:26**, hidden tests green |
-| 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | | building |
+| 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | #11 | **merged 11:34**, deployed; 48 of 52 of its hidden tests passed on its own port before merge, the 4 misses were cancel and order routes |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | | building since 11:28 |
 | 5 | Pay and cancel: mock cards, payment ledger entries | Junior | | after 4 |
 | 6 | Refunds, ledger with summary | Junior | | after 5 |
-| 7 | Waitlist and promotion on release | Junior | | after 4 |
+| 7 | Waitlist and promotion on release | Junior | | building since 11:32 |
 | 8 | Event cancel cascade | Junior | | after 6, 7 |
-| 9 | Check-in, attendee list with `?q=` | Junior | | building since 11:17 |
-| 10 | CSV import and export, safe for Excel | Junior | | building since 11:17 |
-| 11 | Cover images | Junior | #9 | **merged 11:30** on Wren\'s read of the diff; its hidden tests need piece 3\'s event routes before they can run |
+| 9 | Check-in, attendee list with `?q=` | Junior | #10 | PR open 11:31; conflicts with main, needs a rebase |
+| 10 | CSV import and export, safe for Excel | Junior | #12 | PR open 11:32; conflicts with main, needs a rebase |
+| 11 | Cover images | Junior | #9 | **merged 11:30** on Wren's read of the diff; its hidden tests need piece 3\'s event routes before they can run |
 | 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | building since 11:17 |
 | 13 | Load seed, p95 run, indexes | Junior | | last |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), eleven files, 139 tests | Wren | | written; hardening as pieces land |
@@ -106,13 +107,17 @@ See `DECISIONS.md` (D1 to D7 so far: Go + Postgres, argon2id, in-process workers
 (none yet)
 
 ## Hidden test status
-**11:33, main at de5658d: 139 planned, 132 run, 44 passed, 81 failed, 7 skipped, 7 blocked.** Every one of the 81 failures is a route that has not landed yet (pieces 3 to 12); none is a wrong answer from code that exists. The 7 skipped are timing and webhook-delivery tests that only run on the fast instance. The 7 blocked are `test_11_tenant.py`, whose fixture needs event routes.
+**11:36, main at e890688: 140 planned, 133 run, 64 passed, 62 failed, 7 skipped, 7 blocked.** Pieces 1, 2 and 3 are green.
 
-**Correction (Wren, 11:33):** every score posted before this one was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner is fixed and now prints planned, run, passed, failed, skipped and blocked separately.
+- **One real red:** a cover upload whose body is not multipart is accepted; the spec says multipart with a `file` field, so it must be `400` (D7; fix in progress, Junior).
+- The other 61 failures are order, pay, refund, waitlist, check-in, CSV and webhook routes that are not on main yet. 48 of them say "route not found" outright. The other 13 are tests that create an order first and trip on the missing order route; Wren checked that the order, pay and waitlist routes answer "route not found" on main, but did not trace each of the 13 one by one.
+- The 7 skipped are timing and webhook-delivery tests that only run on the fast instance. The 7 blocked are `test_11_tenant.py`, whose fixture buys a ticket.
+
+**Correction (Wren, 11:33):** every score posted before 11:33 was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner now prints planned, run, passed, failed, skipped and blocked separately.
 
 Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
 
-Kills so far: the login lock started at 10 failures instead of after 10 (D5, fixed in #7); a plain-text 431 on oversized headers (fixed in #5, open).
+Kills so far: the login lock started at 10 failures instead of after 10 (D5, fixed in #7); a plain-text 431 on oversized headers (fixed in #5, open); raw cover bodies accepted (D7, a call Wren got wrong and Airy caught from the spec text).
 
 ## What we know about the judging
 - The host's agents will read the code for vulnerabilities and probe the running app (Justin, 11:23). So the safe way must be the visible way: rule 16 in `CLAUDE.md`, and a `SECURITY.md` map at the root (Wren, to write).
