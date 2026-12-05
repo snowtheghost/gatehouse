@@ -48,17 +48,16 @@ func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	}))
 }
 
-// readFile returns the uploaded file, read up to MaxBytes+1 bytes so Detect can tell an
-// oversized file (413) without reading all of it. A multipart/form-data body gives its
-// first `file` part; any other body is the file itself. Either way the declared types and
-// the filename are ignored: Detect judges the bytes.
+// readFile returns the first `file` part of a multipart/form-data body, read up to
+// MaxBytes+1 bytes so Detect can tell an oversized file (413) without reading all of it.
+// The part's declared type and filename are ignored: Detect judges the bytes.
 func readFile(c *httpx.Ctx) ([]byte, error) {
-	body := http.MaxBytesReader(c.W, c.R.Body, maxBody)
+	const want = "body must be multipart/form-data with a file field"
 	mt, params, err := mime.ParseMediaType(c.R.Header.Get("Content-Type"))
 	if err != nil || mt != "multipart/form-data" {
-		return readCapped(body)
+		return nil, apperr.Invalid(want) // the spec defines the body as multipart with a file field (D7); nothing else is a file
 	}
-	const want = "multipart body must have a file field"
+	body := http.MaxBytesReader(c.W, c.R.Body, maxBody)
 	if params["boundary"] == "" {
 		return nil, apperr.Invalid(want)
 	}
