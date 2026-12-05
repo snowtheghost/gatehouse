@@ -131,11 +131,14 @@ class SeatMap(Case):
         self.assertEqual((r.status, r.json["order"]["status"], r.json["order"]["total_cents"]), (201, "pending", 1000))
         self.assertEqual(statuses(w), {"A1": "available", "A2": "held", "A3": "available"})
         self.assertEqual(remaining(w), 2)
+        self.assertEqual((r.json["order"]["items"][0]["quantity"], r.json["order"]["items"][0]["seats"]), (1, ["A2"]))   # D37
         o, tickets = pay(a, r.json["order"]["id"])
         self.assertEqual([t["seat"] for t in tickets], ["A2"])   # the label as it was created
         self.assertEqual(statuses(w)["A2"], "sold")
-        held = sit(b, w, ["A1", "A3"])
+        held = sit(b, w, ["a3", "A1"])
         self.assertEqual(held.status, 201, held)
+        self.assertEqual(held.json["order"]["items"][0]["seats"], ["A1", "A3"])   # as created, in seat map order
+        self.assertEqual(self.ok(call("GET", "/api/orders/" + held.json["order"]["id"], b))["order"]["items"][0]["seats"], ["A1", "A3"])
         self.assertEqual(statuses(w), {"A1": "held", "A2": "sold", "A3": "held"})
         self.assertEqual(remaining(w), 0)
         self.ok(call("POST", "/api/orders/%s/cancel" % held.json["order"]["id"], b))   # a cancellation frees them
@@ -288,6 +291,7 @@ class SeatsElsewhere(Case):
         self.ok(call("POST", "/api/orders/%s/cancel" % h1["id"], holder))
         mine = items_of(call("GET", "/api/me/orders", a))
         self.assertEqual([(o["status"], o["total_cents"]) for o in mine], [("pending", 1000)])   # a pending order for that seat
+        self.assertEqual(mine[0]["items"][0]["seats"], ["A1"])
         self.assertEqual(statuses(w), {"A1": "held", "A2": "sold"})                              # the waitlist took it first
         _, late = register()
         self.err(sit(late, w, ["A1"]), 409, "seat_unavailable")

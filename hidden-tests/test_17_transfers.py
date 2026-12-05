@@ -226,12 +226,13 @@ class Holder(Case):
         self.ok(transfer(a, t["id"], b_mail))
         base = "/api/orgs/%s/events/%s" % (w["org"]["id"], w["event"]["id"])
         att = items_of(call("GET", base + "/attendees", w["otok"]))
-        self.assertEqual([(x["id"], x["holder_email"]) for x in att], [(t["id"], b_mail)])
+        self.assertEqual([(x["id"], x["holder_email"], x["holder_name"]) for x in att], [(t["id"], b_mail, "New Holder")])   # D36
         self.assertEqual(len(items_of(call("GET", base + "/attendees?q=" + b_mail.split("@")[0], w["otok"]))), 1)
         self.assertEqual(items_of(call("GET", base + "/attendees?q=" + a_mail.split("@")[0], w["otok"])), [])
         rows = list(csv.reader(io.StringIO(call("GET", base + "/attendees.csv", w["otok"]).raw.decode("utf-8"))))
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[1][rows[0].index("email")], b_mail)
+        self.assertEqual(rows[1][rows[0].index("name")], "New Holder")
 
     def test_an_imported_ticket_belongs_to_its_holder_too(self):
         w = shop()
