@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cxCancel is POST /api/orgs/{org}/events/{event}/cancel. It never touches t.
@@ -311,9 +312,15 @@ func TestEventCancelRacesPaysOrdersAndRefunds(t *testing.T) {
 		refundTickets[i] = tks[0].ID
 	}
 
-	// cancels go in the middle of the slice so they start among the others
+	// requests are spread over ~90 ms and the cancels fire early in that, so some
+	// pays, orders and refunds land before the cancel and some after
 	n := pays + creates + refunds + cancels
 	rs, errs := ordParallel(n, func(i int) (resp, error) {
+		if i >= pays && i < pays+cancels {
+			time.Sleep(20 * time.Millisecond)
+		} else {
+			time.Sleep(time.Duration(i%10) * 10 * time.Millisecond)
+		}
 		switch {
 		case i < pays:
 			return ordSend("POST", base+"/api/orders/"+payOrders[i]+"/pay", payToks[i], "", payCard(payGoodCard))
