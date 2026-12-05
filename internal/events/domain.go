@@ -3,7 +3,15 @@
 // the routes and rules (time zones, publish, PATCH).
 package events
 
-import "github.com/snowtheghost/gatehouse/internal/platform/clock"
+import (
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
+	"github.com/snowtheghost/gatehouse/internal/platform/clock"
+)
 
 // Event statuses.
 const (
@@ -60,3 +68,288 @@ const (
 	FromHeld Counter = iota // units in pending orders
 	FromSold                // units in issued tickets
 )
+
+// Opt is one field of a create or PATCH body: Set when the client sent it, Value nil when
+// it sent null. PATCH changes only the fields that are Set.
+type Opt[T any] struct {
+	Set   bool
+	Value *T
+}
+
+// EventFields are the client-settable event fields (the create body, and any subset of
+// them for PATCH). Status, org and ids are never client-settable (T7).
+type EventFields struct {
+	Title         Opt[string] `json:"title"`
+	Description   Opt[string] `json:"description"`
+	Timezone      Opt[string] `json:"timezone"`
+	StartsAtLocal Opt[string] `json:"starts_at_local"`
+	EndsAtLocal   Opt[string] `json:"ends_at_local"`
+}
+
+// TicketTypeFields are the client-settable ticket type fields.
+type TicketTypeFields struct {
+	Name        Opt[string] `json:"name"`
+	PriceCents  Opt[int64]  `json:"price_cents"`
+	Quantity    Opt[int]    `json:"quantity"`
+	MaxPerOrder Opt[int]    `json:"max_per_order"`
+	SalesStart  Opt[string] `json:"sales_start"`
+	SalesEnd    Opt[string] `json:"sales_end"`
+}
+
+// Limits.
+const (
+	maxTitle       = 200
+	maxDescription = 10000
+	maxName        = 200
+	minPrice       = 0
+	maxPrice       = 100_000_000
+	minQuantity    = 1
+	maxQuantity    = 1_000_000
+	minPerOrder    = 1
+	maxPerOrder    = 1_000
+	defPerOrder    = 10
+)
+
+// NewEvent builds a draft event from a create body. Description is optional.
+func NewEvent(id, orgID string, f EventFields) (Event, error) {
+	if err := required(f.Title, "title"); err != nil {
+		return Event{}, err
+	}
+	if err := required(f.Timezone, "timezone"); err != nil {
+		return Event{}, err
+	}
+	if err := required(f.StartsAtLocal, "starts_at_local"); err != nil {
+		return Event{}, err
+	}
+	if err := required(f.EndsAtLocal, "ends_at_local"); err != nil {
+		return Event{}, err
+	}
+	if f.Description.Value == nil {
+		f.Description = Opt[string]{}
+	}
+	return Event{ID: id, OrgID: orgID, Status: Draft}.Apply(f)
+}
+
+// Apply returns e with the sent fields changed and validated. When the timezone or a
+// local time changes, both UTC instants are recomputed. It does not look at the status:
+// call CheckNotCancelled after it (400 comes before 409).
+func (e Event) Apply(f EventFields) (Event, error) {
+	for _, s := range []struct {
+		dst  *string
+		o    Opt[string]
+		name string
+	}{
+		{&e.Title, f.Title, "title"}, {&e.Description, f.Description, "description"},
+		{&e.Timezone, f.Timezone, "timezone"}, {&e.StartsAtLocal, f.StartsAtLocal, "starts_at_local"},
+		{&e.EndsAtLocal, f.EndsAtLocal, "ends_at_local"},
+	} {
+		if err := take(s.dst, s.o, s.name); err != nil {
+			return e, err
+		}
+	}
+	if strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > maxTitle {
+		return e, apperr.Invalid("title must be 1 to %d characters", maxTitle)
+	}
+	if utf8.RuneCountInString(e.Description) > maxDescription {
+		return e, apperr.Invalid("description must be at most %d characters", maxDescription)
+	}
+	if !f.Timezone.Set && !f.StartsAtLocal.Set && !f.EndsAtLocal.Set {
+		return e, nil
+	}
+	loc, err := LoadZone(e.Timezone)
+	if err != nil {
+		return e, err
+	}
+	start, err := LocalToUTC(loc, e.StartsAtLocal, "starts_at_local")
+	if err != nil {
+		return e, err
+	}
+	end, err := LocalToUTC(loc, e.EndsAtLocal, "ends_at_local")
+	if err != nil {
+		return e, err
+	}
+	if !end.After(start) {
+		return e, apperr.Invalid("ends_at must be after starts_at")
+	}
+	e.StartsAt, e.EndsAt = clock.T(start), clock.T(end)
+	return e, nil
+}
+
+// CheckNotCancelled refuses any change to a cancelled event or its ticket types.
+func (e Event) CheckNotCancelled() error {
+	if e.Status == Cancelled {
+		return apperr.New(apperr.EventCancelled, "event is cancelled")
+	}
+	return nil
+}
+
+// Publish returns e published. Publishing a published event changes nothing.
+func (e Event) Publish(hasTicketTypes bool) (Event, error) {
+	if err := e.CheckNotCancelled(); err != nil {
+		return e, err
+	}
+	if e.Status == Published {
+		return e, nil
+	}
+	if !hasTicketTypes {
+		return e, apperr.New(apperr.NoTicketTypes, "an event needs at least one ticket type to be published")
+	}
+	e.Status = Published
+	return e, nil
+}
+
+// LoadZone returns the IANA time zone called name, or 400 validation_error.
+func LoadZone(name string) (*time.Location, error) {
+	bad := apperr.Invalid("timezone must be an IANA time zone name such as America/Toronto")
+	// LoadLocation maps "" and "Local" to zones that aren't IANA names.
+	if name == "" || name == "Local" || len(name) > 64 {
+		return nil, bad
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, bad
+	}
+	return loc, nil
+}
+
+var localRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$`)
+
+// LocalToUTC resolves a wall-clock time (YYYY-MM-DDTHH:MM, optionally :SS, no offset) in
+// loc to a UTC instant. A time skipped by a DST jump forward is 400 invalid_local_time; a
+// time that occurs twice at a DST fall back resolves to the earlier occurrence.
+func LocalToUTC(loc *time.Location, local, field string) (time.Time, error) {
+	layout := "2006-01-02T15:04"
+	if len(local) == len("2006-01-02T15:04:05") {
+		layout = "2006-01-02T15:04:05"
+	}
+	bad := apperr.Invalid("%s must be a local time like 2027-03-14T10:00", field)
+	if !localRe.MatchString(local) {
+		return time.Time{}, bad
+	}
+	wall, err := time.Parse(layout, local) // read as UTC: the wall clock's fields
+	if err != nil {
+		return time.Time{}, bad
+	}
+	// Every instant whose wall clock in loc equals wall is wall minus that instant's
+	// offset. Try each offset loc uses within a day of wall and keep the earliest match.
+	var best time.Time
+	found := false
+	for h := -26; h <= 26; h++ {
+		_, off := wall.Add(time.Duration(h) * time.Hour).In(loc).Zone()
+		t := wall.Add(-time.Duration(off) * time.Second)
+		if sameWall(t.In(loc), wall) && (!found || t.Before(best)) {
+			best, found = t, true
+		}
+	}
+	if !found {
+		return time.Time{}, apperr.New(apperr.InvalidLocalTime, "%s %s does not exist in %s (DST jump forward)", field, local, loc)
+	}
+	return best.UTC(), nil
+}
+
+func sameWall(t, wall time.Time) bool {
+	y, mo, d := t.Date()
+	h, mi, s := t.Clock()
+	wy, wmo, wd := wall.Date()
+	wh, wmi, ws := wall.Clock()
+	return y == wy && mo == wmo && d == wd && h == wh && mi == wmi && s == ws
+}
+
+// NewTicketType builds a ticket type from a create body: name, price_cents and quantity
+// are required; max_per_order defaults to 10; the sales bounds are optional.
+func NewTicketType(id, eventID string, f TicketTypeFields) (TicketType, error) {
+	if err := required(f.Name, "name"); err != nil {
+		return TicketType{}, err
+	}
+	if err := required(f.PriceCents, "price_cents"); err != nil {
+		return TicketType{}, err
+	}
+	if err := required(f.Quantity, "quantity"); err != nil {
+		return TicketType{}, err
+	}
+	if f.MaxPerOrder.Value == nil {
+		f.MaxPerOrder = Opt[int]{}
+	}
+	return TicketType{ID: id, EventID: eventID, MaxPerOrder: defPerOrder}.Apply(f)
+}
+
+// Apply returns t with the sent fields changed and validated. A null sales bound clears
+// it. It does not check sold and held: call CheckQuantity under the row lock.
+func (t TicketType) Apply(f TicketTypeFields) (TicketType, error) {
+	if err := take(&t.Name, f.Name, "name"); err != nil {
+		return t, err
+	}
+	if err := take(&t.PriceCents, f.PriceCents, "price_cents"); err != nil {
+		return t, err
+	}
+	if err := take(&t.Quantity, f.Quantity, "quantity"); err != nil {
+		return t, err
+	}
+	if err := take(&t.MaxPerOrder, f.MaxPerOrder, "max_per_order"); err != nil {
+		return t, err
+	}
+	var err error
+	if t.SalesStart, err = takeUTC(t.SalesStart, f.SalesStart, "sales_start"); err != nil {
+		return t, err
+	}
+	if t.SalesEnd, err = takeUTC(t.SalesEnd, f.SalesEnd, "sales_end"); err != nil {
+		return t, err
+	}
+	switch {
+	case strings.TrimSpace(t.Name) == "" || utf8.RuneCountInString(t.Name) > maxName:
+		return t, apperr.Invalid("name must be 1 to %d characters", maxName)
+	case t.PriceCents < minPrice || t.PriceCents > maxPrice:
+		return t, apperr.Invalid("price_cents must be an integer from %d to %d", minPrice, maxPrice)
+	case t.Quantity < minQuantity || t.Quantity > maxQuantity:
+		return t, apperr.Invalid("quantity must be an integer from %d to %d", minQuantity, maxQuantity)
+	case t.MaxPerOrder < minPerOrder || t.MaxPerOrder > maxPerOrder:
+		return t, apperr.Invalid("max_per_order must be an integer from %d to %d", minPerOrder, maxPerOrder)
+	case t.SalesStart != nil && t.SalesEnd != nil && !t.SalesEnd.After(t.SalesStart.Time):
+		return t, apperr.Invalid("sales_end must be after sales_start")
+	}
+	t.Remaining = t.Quantity - t.Sold - t.Held
+	return t, nil
+}
+
+// CheckQuantity refuses a quantity below what is already sold or held.
+func (t TicketType) CheckQuantity() error {
+	if t.Quantity < t.Sold+t.Held {
+		return apperr.New(apperr.QuantityBelowSold, "quantity cannot go below the %d tickets sold or held", t.Sold+t.Held)
+	}
+	return nil
+}
+
+func required[T any](o Opt[T], name string) error {
+	if o.Value == nil {
+		return apperr.Invalid("%s is required", name)
+	}
+	return nil
+}
+
+// take copies a sent, non-null value into dst. null is refused for these fields.
+func take[T any](dst *T, o Opt[T], name string) error {
+	if !o.Set {
+		return nil
+	}
+	if o.Value == nil {
+		return apperr.Invalid("%s must not be null", name)
+	}
+	*dst = *o.Value
+	return nil
+}
+
+// takeUTC applies a sent sales bound: an RFC 3339 timestamp, or null to clear it.
+func takeUTC(cur *clock.Time, o Opt[string], name string) (*clock.Time, error) {
+	if !o.Set {
+		return cur, nil
+	}
+	if o.Value == nil {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *o.Value)
+	if err != nil {
+		return nil, apperr.Invalid("%s must be a UTC timestamp like 2027-03-14T10:00:00Z", name)
+	}
+	ct := clock.T(t.UTC().Truncate(time.Microsecond))
+	return &ct, nil
+}
