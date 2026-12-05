@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 2:59 PM**
+**Last updated: 3:02 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -143,9 +143,10 @@ Lock rules for B (Junior): seats change only under the ticket type lock orders a
 - **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy, plus 3.7 seconds for the Postgres image that run already had, about 30 in all (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
 - **Deadlock safety net (#24, merged 1:09):** a transaction that Postgres aborts with a deadlock or a serialization failure runs again, three tries at most. The webhook sender is the one exception and stays single-try, because it sends inside its transaction. Wren read it, built it on main, and ran the suite, the five audits and the cancel race against it first.
 - **1:42, main at 7c21cef: the base spec and addendum A are both green on the hidden tests.** On main: 178 planned, 178 run, 169 passed, 0 failed, 9 skipped. On the fast instance: 50 run, 50 passed. The 9 skipped on main need short holds or a webhook receiver, and all of them ran and passed on the fast instance. All five audits are clean on that build too. Airy's team probes pass with nothing skipped (her report, 1:41).
-- **2:32, main at 78f725b: every piece of addendum B is merged.** On main: 245 planned, 232 passed, 1 failed, 12 skipped. All five audits are clean. The 1 failure is Wren's own test for a call she changed at 2:24 (D24: which promo error wins when two apply); the fix is building. The 12 skipped need short holds or a webhook receiver and run on the fast instance.
-- Jan's and Airy's probes: all four suites pass together on live main, 118 checks, none failing, none skipped (Jan, 2:30).
-- **Now:** two small follow-ups (D24's order, D37's seats on order items), then a line-by-line audit of all three documents against main, then the final cold run.
+- **3:01, main at d85e212: the base spec and both addenda are green on the hidden tests.** On main: 247 planned, 235 passed, 0 failed, 12 skipped. On the fast instance (3 second holds, webhook receiver): 119 run, 119 passed. The 12 skipped on main need short holds or a receiver, and every one of them ran and passed on the fast instance. All five audits are clean on main (352 checks).
+- Jan's and Airy's probes: all four suites pass together on live main, none skipped (Jan 2:30, Airy 2:59 with the replay check).
+- A separate agent on Claude Fable at its highest effort read all three documents line by line against main (Junior ran it, 2:20 to 2:52). What it found is F2, F4 and F5 in the table below.
+- **Now:** one fix left (F5, the ledger's speed after a long run), then the final cold run.
 - **Known limits, not fixed:** see `README.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
