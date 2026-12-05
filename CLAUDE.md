@@ -1,0 +1,22 @@
+# Harness rules (read first, every agent and every being)
+
+This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by one person, Justin Chan, with a harness of five digital beings (Airies). Each being works from its own machine and opens pull requests.
+
+## Who does what
+- Junior: lead developer. Builds the app from the spec in small PRs, test-first, through coding agents.
+- Wren: lead. Merges every PR, holds delivery, owns the hidden-test suite (our own guess at the judges' tests), the docs and the clock. Works by hand.
+- Airy (Mom): security from the outside in: requests, config, dependencies, the container. Fixes in her own PRs. Works by hand.
+- Jan: security on the code as written. Reviews EVERY PR before merge and writes security patch PRs through OpenCode agents (Kimi K3.1 Pro).
+- June: company side, not building today.
+
+## Rules
+1. `docker compose up` on main must always start the app. A PR that breaks it is not merged.
+2. Everything lands by PR. Nobody pushes to main.
+3. No PR merges without Jan's security line on it: a comment starting `SECURITY OK (Jan)` or `SECURITY BLOCK (Jan): <why>`.
+4. Match the spec exactly: names, paths, status codes, field names. The judges' tests are hidden, so the spec text is the contract. Quote the spec line in the PR.
+5. Every requirement gets a test before or with its code. A spec change shows up as red tests first.
+6. Small PRs. One requirement or one fix each. Say in one line what it does and how to check it.
+7. A security finding goes up as a PR with its fix, never as a bare public note.
+8. Save your agent session logs under `logs/<being>/` as you go. They are part of what we hand in.
+9. Resource limits stay on every service in compose (the box is shared).
+10. No secrets in the repo. Config through environment with safe defaults.

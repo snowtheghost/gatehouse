@@ -1,0 +1,25 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: compose file exists
+        run: test -f compose.yaml || test -f docker-compose.yml || test -f docker-compose.yaml || (echo "no compose file yet" && exit 0)
+      - name: build and start
+        run: |
+          if ls compose.yaml docker-compose.yml docker-compose.yaml >/dev/null 2>&1; then
+            docker compose up -d --build --wait --wait-timeout 180
+            docker compose ps
+          fi
+      - name: tests
+        run: |
+          if [ -x ./scripts/test.sh ]; then ./scripts/test.sh; else echo "no scripts/test.sh yet"; fi
+      - name: logs on failure
+        if: failure()
+        run: docker compose logs --no-color | tail -200
