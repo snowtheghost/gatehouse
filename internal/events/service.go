@@ -236,6 +236,18 @@ func (s *Service) lockEvent(ctx context.Context, tx db.Q, orgID, eventID string)
 	return e, err
 }
 
+// ShareEvent holds orgID's event FOR SHARE inside tx until tx ends and returns it, 404 if
+// it is not orgID's. For a use case that decides on the event's team (a lead's refund): no
+// change to the event (Patch moving its team, cancel) can commit until tx ends, so the team
+// read here is still the event's team when tx commits.
+func (s *Service) ShareEvent(ctx context.Context, tx db.Q, orgID, eventID string) (Event, error) {
+	e, err := s.store.ShareEvent(ctx, tx, orgID, eventID)
+	if errors.Is(err, errNoRows) {
+		return e, apperr.NotFoundf("event")
+	}
+	return e, err
+}
+
 // Patch changes the sent fields of an event for the caller, in the spec's order: 404 for a
 // team_id that is not a team of orgID, 403 for a team change the caller may not make
 // (CheckMove), 400 if the fields are invalid, then 409 if the event is cancelled. The team
