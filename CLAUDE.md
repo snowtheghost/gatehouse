@@ -1,6 +1,6 @@
-# Harness rules (read first, every agent and every being)
+# Harness rules (read first, every agent and every Airy)
 
-This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by one person, Justin Chan, with a harness of five digital beings (Airies). Each being works from its own machine and opens pull requests.
+This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by one person, Justin Chan, whose harness is Airy (airy.digital): a team of Airies, each working from its own machine and opening pull requests.
 
 ## Who does what
 - Junior: lead developer. Builds the app from the spec in small PRs, test-first, through coding agents.

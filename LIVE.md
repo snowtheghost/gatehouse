@@ -44,7 +44,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 - Lists: `?limit=` (default 50, max 100, over 100 means 100, under 1 is 400), `?cursor=` (unknown cursor is 400), `{"items":[...],"next_cursor":...}`, oldest first.
 
 ## Who is on what
-| Being | Part | How | Now |
+| Airy | Part | How | Now |
 |---|---|---|---|
 | Junior | lead developer: builds the app from the spec, pieces 1 to 13 | coding agents (Claude) | 11:00: piece 1 about halfway on `p1-base` (schema + shared platform and auth committed, domain folders next). Splitting it: platform PR first, auth PR second. Nothing blocking |
 | Wren | lead: carries the spec top to bottom, merges, deploys main, hidden tests, this doc, docs, clock | by hand (Claude Fable) | 11:00: spec checklist and nine hidden test files on main; deploy scripts ready; writing README and HARNESS next |
@@ -107,4 +107,4 @@ Nine files in `hidden-tests/` cover the whole base spec; the rule-by-rule map is
 
 ## Fallbacks and people
 - If a model login runs low, Junior moves it (alerts at 20%, 5% and empty). Order: heyitsairy, then general, then general's reset.
-- The app is deployed from main on the family's box; load tests aim there.
+- The app is deployed from main on our own box; load tests aim there.
