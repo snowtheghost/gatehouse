@@ -22,6 +22,7 @@ type Store interface {
 
 	InsertEvent(ctx context.Context, q db.Q, e Event) (Event, error)               // errNoTeam
 	LockEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event, error)   // errNoRows
+	ShareEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event, error)  // errNoRows
 	UpdateEvent(ctx context.Context, q db.Q, orgID string, e Event) (Event, error) // errNoTeam
 	// OrgEvents lists orgID's events that a teams.Scope covers: every event when all is true,
 	// else events with no team or a team in covered.
