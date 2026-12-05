@@ -10,6 +10,8 @@ docker compose up
 
 That is the only step. The API listens on `http://localhost:8080`, every route is under `/api`, and `GET /api/health` answers `{"status":"ok"}` when it is ready. The schema migrates itself at startup. Data lives in a named volume, so it survives `docker compose restart`; `docker compose down -v` resets it.
 
+The first `up` builds the image. Measured at 12:48 PM on 5 December (Junior): on a fresh clone with an empty build cache, 26 seconds from `docker compose up` to the first healthy answer, against the spec's limit of 60. That machine had a fast connection for the base images (`golang:1.25` and Postgres); on a slow connection the pull adds to that time. With the image already built, `up` on an empty volume was healthy in about 3 seconds (Wren, 12:20).
+
 Configuration is read from the environment, with the spec's defaults set in `docker-compose.yml`:
 
 | Variable | Default | Meaning |
@@ -77,14 +79,15 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-As of 12:46 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+As of 12:50 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
 
 - An unpaid hold is not forced to disk before the response (see D11 in `DECISIONS.md`). A database crash in the fraction of a second after an order is created can lose that hold; it cannot lose a payment, a ticket or a refund.
 - Request headers over 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body.
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
-- Not yet verified by us: a cold start on a clean machine with nothing cached (on our build machine, with images already built, `docker compose up` on an empty volume was healthy in about 3 seconds), the 24 hour token expiry and the 24 hour idempotency key retention (not waited out).
+- Not waited out: the 24 hour token expiry and the 24 hour idempotency key retention. Both were read in the code only.
+- The cold start was measured on our own build machine, not on a judge's: see "Run it" for the number and what it does not cover.
 
 ## Where things are
 

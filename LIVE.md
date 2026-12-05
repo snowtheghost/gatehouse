@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:46 PM**
+**Last updated: 12:50 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -113,7 +113,8 @@ See `DECISIONS.md` (D1 to D11 so far: Go + Postgres, argon2id, in-process worker
 - The 7 skipped on main are the tests that need short holds or a webhook receiver. They are in the three files the fast instance runs, and all of them ran and passed there.
 - All five spec audits are clean on main: 129, 92, 42, 49 and 40 checks, 352 in all, and part 3 on the fast instance 46 of 46.
 - These are Wren's tests, written from the spec. They show the app matches Wren's reading of the spec, which is not the same as the judges' tests.
-- **Still open:** a retry on database deadlocks as a safety net (Junior, building); one cold start on a clean machine with nothing cached; `HARNESS.md`.
+- **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
+- **Still open:** a retry on database deadlocks as a safety net (Junior, building); a truth pass on `HARNESS.md`; the addenda, when the host hands them out.
 - **Known limits, not fixed:** see `README.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
