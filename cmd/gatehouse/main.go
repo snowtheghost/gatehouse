@@ -68,7 +68,7 @@ func run() error {
 
 	// Services.
 	identitySvc := identity.NewService(pool, identity.PG{})
-	orgsSvc := orgs.NewService(pool, orgs.PG{})
+	orgsSvc := orgs.NewService(pool, orgs.PG{}, identitySvc)
 	eventsSvc := events.NewService(pool, events.PG{})
 	ordersSvc := orders.NewService(pool, orders.PG{}, cfg.OrderHold)
 	webhooksSvc := webhooks.NewService(pool, webhooks.PG{})

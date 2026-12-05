@@ -29,7 +29,7 @@ func TestScopedLoadersRefuseOtherOrgs(t *testing.T) {
 	ev := events.NewService(pool, events.PG{})
 	ord := orders.NewService(pool, orders.PG{}, time.Minute)
 	wh := webhooks.NewService(pool, webhooks.PG{})
-	og := orgs.NewService(pool, orgs.PG{})
+	og := orgs.NewService(pool, orgs.PG{}, nil) // MemberRole only; nil identity service is never used
 
 	ownerA, ownerB, staffA, buyer, stranger := dbtest.User(t, pool), dbtest.User(t, pool), dbtest.User(t, pool), dbtest.User(t, pool), dbtest.User(t, pool)
 	orgA, orgB := dbtest.Org(t, pool, ownerA), dbtest.Org(t, pool, ownerB)
