@@ -26,5 +26,5 @@ This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by
 12. Build nothing the spec doesn't ask for. No speculative options, layers or abstractions.
 13. Handlers never touch the database. Every tenant query takes the org id as a required argument.
 14. Use the shared pieces, never a local copy: the error helper, the access function, the event emit, the inventory release, the pagination helper.
-15. Read `LIVE.md` before starting and `docs/THREATS.md` before opening a PR.
+15. Read `docs/LIVE.md` before starting and `docs/THREATS.md` before opening a PR.
 16. The code will be read by a security reviewer, so the safe way must also be the visible way. Every SQL value goes through a query parameter, never string building. Any line that looks unsafe but isn't gets a one-line comment saying why it is safe. Every security control sits in one named place, and `SECURITY.md` points to it.

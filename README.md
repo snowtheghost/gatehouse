@@ -82,7 +82,7 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-As of 2:47 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+As of 3:31 PM on 5 December. `docs/LIVE.md` has the state of the build; `SECURITY.md` has the detail on the security ones.
 
 - An unpaid hold is not forced to disk before the response (see D11 in `DECISIONS.md`). A database crash in the fraction of a second after an order is created can lose that hold; it cannot lose a payment, a ticket or a refund.
 - Request headers over about 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body. Measured again at 2:46 PM: headers up to 1,048,576 bytes reach our code and get our JSON answer; 1,060,000 bytes and up get the 431. A client still sending a much larger header (2 MB) can see the connection close before it reads the 431.
@@ -90,6 +90,8 @@ As of 2:47 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md`
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
 - A request body far over the limit (measured at 20 MB) sometimes gets a dropped connection instead of the 413, because the server stops reading before the client stops sending. At 10 MB the 413 always arrives.
+- A ticket sent to an email with no account belongs to whoever registers that email first: Addendum B's model, with no email verification in the spec.
+- The app uses one database role, which also owns the tables (see `SECURITY.md`).
 - Not waited out: the 24 hour token expiry and the 24 hour idempotency key retention. Both were read in the code only.
 - The cold start was measured on our own build machine, not on a judge's: see "Run it" for the number and what it does not cover.
 
@@ -100,7 +102,8 @@ As of 2:47 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md`
 | `HARNESS.md` | The harness: who did what, how, and where the harness files live |
 | `DECISIONS.md` | Every call made where the spec is silent |
 | `SECURITY.md` | Where each security control lives in the code, and the known limits |
-| `LIVE.md` | The live state of the build during the event |
+| `docs/LIVE.md` | The state of the build through the day: who was on what, every piece, every test run |
+| `docs/README.md` | An index of the documents |
 | `docs/SPEC.md` | The spec as released |
 | `docs/ADDENDUM-A.md` | Addendum A (teams) as released at 1:00 PM |
 | `docs/ADDENDUM-B.md` | Addendum B (promo codes, fees and tax, reserved seats, ticket transfers) as released at 1:45 PM |
