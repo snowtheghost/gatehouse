@@ -558,9 +558,11 @@ func TestOrderExpiryPromotesWaitlist(t *testing.T) {
 	}
 	w := ordNewWorld(t, base, map[string]any{"quantity": 2})
 	_, _, btok := newUser(t, base)
-	waiterID, _, wtok := newUser(t, base)
+	_, _, wtok := newUser(t, base)
 	o, _ := ordCreated(t, ordPost(t, base, btok, w.eventID, ordKey(), ordItems(w.ttID, 2)))
-	ordSQL(t, `INSERT INTO waitlist (ticket_type_id, user_id) VALUES ($1, $2)`, w.ttID, waiterID)
+	if r := do(t, "POST", base+"/api/events/"+w.eventID+"/ticket-types/"+w.ttID+"/waitlist", wtok, nil); r.Status != 201 {
+		t.Fatalf("join waitlist: %d %s", r.Status, r.Body)
+	}
 	ordWaitExpired(t, base, btok, o["id"].(string), hold)
 	got := items(t, do(t, "GET", base+"/api/me/orders", wtok, nil))
 	if len(got) != 1 || got[0]["status"] != "pending" || got[0]["total_cents"] != 2500.0 {
