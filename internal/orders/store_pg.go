@@ -59,12 +59,13 @@ func (PG) OrderVisibleTo(ctx context.Context, q db.Q, userID, orderID string) (O
 }
 
 // itemCols is a constant column list concatenated into queries.
-const itemCols = `ticket_type_id, quantity, unit_price_cents, unit_price_paid_cents, unit_fee_cents, unit_tax_cents`
+// seats is NULL for an unseated line and scans to a nil slice.
+const itemCols = `ticket_type_id, quantity, unit_price_cents, unit_price_paid_cents, unit_fee_cents, unit_tax_cents, seats`
 
 func scanItem(row pgx.Row, extra ...any) (Item, error) {
 	var it Item
 	err := row.Scan(append(extra, &it.TicketTypeID, &it.Quantity, &it.UnitPriceCents, &it.UnitPricePaidCents,
-		&it.UnitFeeCents, &it.UnitTaxCents)...)
+		&it.UnitFeeCents, &it.UnitTaxCents, &it.Seats)...)
 	return it, err
 }
 
@@ -89,9 +90,11 @@ func (PG) InsertOrder(ctx context.Context, q db.Q, o Order, paidAt *time.Time) (
 		o.ExpiresAt, paidAt))
 }
 
+// InsertItem stores the line with its seats (D37); pgx sends a nil slice as NULL, so an
+// unseated line stores none.
 func (PG) InsertItem(ctx context.Context, q db.Q, orderID string, it Item) error {
-	_, err := q.Exec(ctx, `INSERT INTO order_items (order_id, `+itemCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		orderID, it.TicketTypeID, it.Quantity, it.UnitPriceCents, it.UnitPricePaidCents, it.UnitFeeCents, it.UnitTaxCents)
+	_, err := q.Exec(ctx, `INSERT INTO order_items (order_id, `+itemCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		orderID, it.TicketTypeID, it.Quantity, it.UnitPriceCents, it.UnitPricePaidCents, it.UnitFeeCents, it.UnitTaxCents, it.Seats)
 	return err
 }
 

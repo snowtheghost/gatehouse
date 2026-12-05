@@ -119,7 +119,7 @@ func (s *Service) TicketInOrder(ctx context.Context, q db.Q, orderID, ticketID s
 // ledger entry. It does NOT touch counters: Release does that, from the order's status. For
 // a seated type the order is for the seat being released ("A freed seat goes to the first
 // person in line, as a pending order for that seat"): the caller freed it just before, under
-// tt's lock, and TakeFreeSeat gives it to this order, held or sold.
+// tt's lock, and TakeFreeSeat gives it to this order, held or sold; the item names it (D37).
 func (s *Service) CreatePromotedOrder(ctx context.Context, tx db.Q, tt events.TicketType, userID string) (Order, []Ticket, error) {
 	now := clock.Now()
 	o := NewOrder(ids.New(ids.Order), tt.OrgID, tt.EventID, userID, []Line{{TicketTypeID: tt.ID, Quantity: 1}},
@@ -133,13 +133,12 @@ func (s *Service) CreatePromotedOrder(ctx context.Context, tx db.Q, tt events.Ti
 	if err != nil {
 		return o, nil, err
 	}
-	var seats []string
 	if tt.Seated {
 		label, err := s.events.TakeFreeSeat(ctx, tx, tt.ID, o.ID, seatStatus(o))
 		if err != nil {
 			return o, nil, err
 		}
-		seats = []string{label}
+		it.Seats = []string{label}
 	}
 	if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
 		return o, nil, err
@@ -147,7 +146,7 @@ func (s *Service) CreatePromotedOrder(ctx context.Context, tx db.Q, tt events.Ti
 	o.Items = []Item{it}
 	tickets := []Ticket{}
 	if o.Status == Paid {
-		if tickets, err = s.issue(ctx, tx, o, it, seats); err != nil {
+		if tickets, err = s.issue(ctx, tx, o, it, it.Seats); err != nil {
 			return o, nil, err
 		}
 	}
@@ -375,24 +374,25 @@ func (s *Service) lockTicketTypes(ctx context.Context, tx db.Q, eventID string, 
 }
 
 // fill takes a new order's units out of sale, under the ticket type locks Create holds
-// (CheckRemaining has passed): its items, its seats (409 seat_unavailable unless every seat
-// asked for is available: a conditional UPDATE under the ticket type lock, so a seat is never
-// held or sold twice, T33) and counters (held for a pending order, sold for a paid one) and,
+// (CheckRemaining has passed): its seats (409 seat_unavailable unless every seat asked for is
+// available: a conditional UPDATE under the ticket type lock, so a seat is never held or sold
+// twice, T33), its items, each seated one naming the seats just taken (D37: labels as
+// created, seat map order), and counters (held for a pending order, sold for a paid one) and,
 // when it is paid (total 0), its tickets and the order.paid webhook. Any 409 rolls the whole
 // transaction back: nothing is held. The DB also refuses sold + held > quantity: the last
 // line of defence (T20).
 func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 	tickets := []Ticket{}
-	for _, it := range o.Items {
-		if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
-			return View{}, err
-		}
-		var seats []string
-		if len(it.Seats) > 0 {
+	for i := range o.Items {
+		it := &o.Items[i] // its Seats are set here, so the response and the webhook name them
+		if len(it.Asked) > 0 {
 			var err error
-			if seats, err = s.events.HoldSeats(ctx, tx, it.TicketTypeID, o.ID, it.Seats, seatStatus(o)); err != nil {
+			if it.Seats, err = s.events.HoldSeats(ctx, tx, it.TicketTypeID, o.ID, it.Asked, seatStatus(o)); err != nil {
 				return View{}, err
 			}
+		}
+		if err := s.store.InsertItem(ctx, tx, o.ID, *it); err != nil {
+			return View{}, err
 		}
 		if o.Status == Pending {
 			if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, 0, it.Quantity); err != nil {
@@ -403,7 +403,7 @@ func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 		if err := s.events.AddCounters(ctx, tx, it.TicketTypeID, it.Quantity, 0); err != nil {
 			return View{}, err
 		}
-		issued, err := s.issue(ctx, tx, o, it, seats)
+		issued, err := s.issue(ctx, tx, o, *it, it.Seats)
 		if err != nil {
 			return View{}, err
 		}
@@ -511,7 +511,7 @@ func (s *Service) ReleaseHeld(ctx context.Context, tx db.Q, o Order) error {
 func linesOf(items []Item) []Line {
 	out := make([]Line, len(items))
 	for i, it := range items {
-		out[i] = Line{TicketTypeID: it.TicketTypeID, Quantity: it.Quantity, Seats: it.Seats}
+		out[i] = Line{TicketTypeID: it.TicketTypeID, Quantity: it.Quantity, Seats: it.Asked}
 	}
 	return out
 }

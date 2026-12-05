@@ -53,14 +53,20 @@ type Order struct {
 // Item is one order line. UnitPriceCents is the ticket type's price when the order was
 // created; the Unit*Cents below it are what each of its tickets costs (PriceTicket), captured
 // then and copied onto the tickets issued at payment, so they never change afterwards.
+//
+// Seats is a seated line's seats (D37): their labels as created, in seat map order, stored
+// with the item when its seats are taken, so every order view names them, even after the
+// order expires, is cancelled or refunded. nil for an unseated line: no seats key at all.
+// Asked is what the buyer sent (Line.Seats, SeatKey form), used at create only, never shown.
 type Item struct {
 	TicketTypeID       string   `json:"ticket_type_id"`
 	Quantity           int      `json:"quantity"`
 	UnitPriceCents     int64    `json:"unit_price_cents"`
+	Seats              []string `json:"seats,omitempty"`
 	UnitPricePaidCents int64    `json:"-"`
 	UnitFeeCents       int64    `json:"-"`
 	UnitTaxCents       int64    `json:"-"`
-	Seats              []string `json:"-"` // at create only: the seats asked for (Line.Seats); the seats table keeps them
+	Asked              []string `json:"-"`
 }
 
 // TicketPrice is what one ticket costs (Addendum B "What a ticket costs").
@@ -315,7 +321,7 @@ func NewOrder(id, orgID, eventID, buyerID string, lines []Line, tts map[string]e
 		tt := tts[l.TicketTypeID]
 		p := PriceTicket(tt.PriceCents, discounts[tt.ID], tt.FeeCents, taxBps)
 		o.Items[i] = Item{TicketTypeID: l.TicketTypeID, Quantity: l.Quantity, UnitPriceCents: tt.PriceCents,
-			UnitPricePaidCents: p.PricePaid, UnitFeeCents: p.Fee, UnitTaxCents: p.Tax, Seats: l.Seats}
+			UnitPricePaidCents: p.PricePaid, UnitFeeCents: p.Fee, UnitTaxCents: p.Tax, Asked: l.Seats}
 		n := int64(l.Quantity)
 		o.SubtotalCents += n * tt.PriceCents
 		o.DiscountCents += n * (tt.PriceCents - p.PricePaid)
