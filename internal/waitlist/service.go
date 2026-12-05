@@ -160,3 +160,10 @@ func (s *Service) Release(ctx context.Context, tx db.Q, tt events.TicketType, un
 	}
 	return promoted, s.events.AddCounters(ctx, tx, tt.ID, dSold, dHeld)
 }
+
+// ReleaseUnits is Release for event cancel (piece 8), which can't name orders.Order (orders
+// imports events): it drops the promoted orders, and a cancelled event never has any.
+func (s *Service) ReleaseUnits(ctx context.Context, tx db.Q, tt events.TicketType, units int, from events.Counter) error {
+	_, err := s.Release(ctx, tx, tt, units, from)
+	return err
+}

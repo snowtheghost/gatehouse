@@ -82,6 +82,7 @@ func run() error {
 	paymentsSvc := payments.NewService(pool, payments.PG{}, ordersSvc, webhooksSvc)
 	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc)
 	refundsSvc := payments.NewRefunds(pool, payments.RefundPG{}, paymentsSvc, ordersSvc, eventsSvc, waitlistSvc, webhooksSvc)
+	cancelSvc := events.NewCancels(pool, events.CancelPG{}, eventsSvc, refundsSvc, waitlistSvc, webhooksSvc)
 
 	// Routes.
 	p := httpx.NewPipeline(identity.Authenticator{Svc: identitySvc}, orgsSvc, httpx.NewCursors(cursorSecret))
@@ -90,6 +91,7 @@ func run() error {
 	identity.Register(mux, p, identitySvc, pool)
 	orgs.Register(mux, p, orgsSvc)
 	events.Register(mux, p, eventsSvc)
+	events.RegisterCancel(mux, p, cancelSvc)
 	orders.Register(mux, p, ordersSvc)
 	payments.Register(mux, p, paymentsSvc)
 	payments.RegisterRefunds(mux, p, refundsSvc)
