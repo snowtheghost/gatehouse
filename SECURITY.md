@@ -1,6 +1,6 @@
 # Security map
 
-Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 11:56 AM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:01 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
 
 Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
 
@@ -19,6 +19,7 @@ Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through
 | Password storage | `internal/identity/password.go` | argon2id, 19 MiB, 2 passes, 16 byte random salt, compared in constant time |
 | Session tokens | `internal/platform/ids/ids.go` `Token`; `internal/identity/service.go` `HashToken`; table `sessions` | 32 bytes from `crypto/rand`. Only the SHA-256 is stored. Each row has `expires_at` (24 hours) and `revoked_at` (logout) |
 | Login does not reveal which emails exist (T8) | `internal/identity/service.go`, `Login` | An unknown email is verified against a dummy hash, so it costs the same work and returns the same body |
+| Password hashing cannot exhaust the server | `internal/identity/password.go`, `AcquireHashSlot` | At most 2 hashes per CPU run at once, and the slot is taken before any database connection, so a burst of logins queues without holding connections |
 | Login rate limit (T11) | `internal/identity/service.go`, `Login`; `MaxLoginFailures` in `domain.go` | Failures are counted per email under a per-email lock inside a transaction that commits, so they count even when the request fails. Decision D5 fixes the boundary |
 | User objects carry no secrets (T16) | `internal/identity/domain.go` | The response type has only id, email, name and created_at |
 | Ids cannot be guessed | `internal/platform/ids/ids.go`, `New`, `TicketCode` | 128 bits from `crypto/rand`, with a type prefix. Ordering uses a separate `seq` column that never leaves the server as an id |
@@ -27,7 +28,7 @@ Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through
 
 | Control | Where | How |
 |---|---|---|
-| No overselling (T20) | `internal/events/store_pg.go`, `LockTicketTypes`, `AddCounters`; migration `0001_p1_schema.sql`, `ticket_types_no_oversell` | Counters change only under `FOR UPDATE` on the ticket type row, rows are locked in ascending id order, and `CHECK (sold + held <= quantity)` is the last line of defence |
+| No overselling (T20) | `internal/events/store_pg.go`, `LockTicketTypes`, `AddCounters`; migration `0001_p1_schema.sql`, `ticket_types_no_oversell` | Counters change only under `FOR UPDATE` on the ticket type row, the lock query is scoped to the event (`AND t.event_id = $2`) so a ticket type id from another event locks nothing, rows are locked in ascending id order, and `CHECK (sold + held <= quantity)` is the last line of defence |
 | Append-only ledger (T3) | migration `0001_p1_schema.sql`, `ledger_no_update_delete`, `ledger_no_truncate` | Database triggers reject every update, delete and truncate |
 | Idempotency keys | `internal/platform/idem/idem.go`, `Begin`, `Save` | The key is claimed with a unique insert inside the caller's transaction; a different request under the same key is `409 idempotency_conflict`; a failed request rolls its key back |
 | Check-in happens once | `internal/checkin/store_pg.go`, `CheckIn` | One conditional update scoped to org, event and code, `WHERE status = 'valid'` |
@@ -39,7 +40,7 @@ Orders, payments, refunds and event cancellation are not on main yet. Their rows
 | Control | Where | How |
 |---|---|---|
 | Malformed input never becomes a 500 (T18) | `internal/platform/httpx/middleware.go`, `guardInput`, `recoverPanics`; `decode.go`, `DecodeJSON` | NUL bytes and invalid UTF-8 in the path or query are refused before any handler; JSON bodies are capped at 1 MB, must be a single value and may not carry unknown fields; a panic becomes a JSON 500 and the process keeps running |
-| Pagination cursors (T6) | `internal/platform/httpx/pagination.go` | Signed with HMAC-SHA256 and bound to the list's path, so a cursor the server did not issue, or one issued for another list, is refused with 400 |
+| Pagination cursors (T6) | `internal/platform/httpx/pagination.go` | The row sequence number is sealed with AES-256-GCM under a random nonce, with the list's path as additional data. A cursor reveals nothing, and one the server did not issue, or one issued for another list, is refused with 400. The key is derived with HKDF from a secret kept in the database, so cursors survive a restart |
 | Search cannot be used as a wildcard | `internal/checkin/domain.go`, `SearchPattern` | `%`, `_` and backslash in `?q=` are escaped and the query uses `ILIKE ... ESCAPE` |
 | CSV export is safe in a spreadsheet (T5) | `internal/attendees/domain.go`, `Defuse` | Every cell that starts with `=`, `+`, `-`, `@`, tab or carriage return gets a leading quote |
 | CSV import limits | `internal/attendees/domain.go`, `ParseImport` | 1 MB and 1,000 data rows, checked before rows are processed |
@@ -76,8 +77,7 @@ A search for string-built SQL finds four places. None of them puts a request val
 
 ## Known limits
 
-- A request whose headers exceed 64 KiB is answered by Go's HTTP server with a plain-text 431 before our code runs, so that one response is not in the spec's error format. A fix is in PR #5, not merged yet.
-- A pagination cursor is signed but not encrypted, so the row sequence number inside it can be read. It cannot be forged or moved to another list. PR #5 encrypts it.
+- Request headers over 1 MiB in total are answered by Go's HTTP server with a plain-text 431 before our code runs, so that one response is not in the spec's error format (measured at 11:59 with a 1.2 MB header). Headers below that reach our handlers: a 100 KB `Authorization` header gets the JSON 401.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.
 - `docker-compose.yml` carries a default database password so that `docker compose up` works with no setup. The database is not reachable from outside the compose network. Set `POSTGRES_PASSWORD` to override it.
 
