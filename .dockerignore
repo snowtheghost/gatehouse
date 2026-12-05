@@ -1,0 +1,9 @@
+.git
+.github
+.scratch
+logs
+harness
+hidden-tests
+docs
+e2e
+*.md

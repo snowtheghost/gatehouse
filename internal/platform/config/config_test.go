@@ -20,8 +20,8 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
-func TestLoadRequiresDatabaseURL(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
+func TestLoadRejectsBadNumbers(t *testing.T) {
+	t.Setenv("ORDER_HOLD_SECONDS", "0")
 	if _, err := Load(); err == nil {
 		t.Fatal("want error")
 	}

@@ -1,5 +1,7 @@
 // Package config reads the app's settings from the environment, with safe defaults.
-// No secrets live in code: the database URL comes from the environment (compose sets it).
+// No secrets live in code: database settings come from the environment. DATABASE_URL may
+// be empty, in which case pgx reads the standard PGHOST, PGUSER, PGPASSWORD, PGDATABASE,
+// PGSSLMODE variables (compose sets those, so the password never sits inside a URL).
 package config
 
 import (
@@ -12,7 +14,7 @@ import (
 
 type Config struct {
 	Addr              string        // listen address, default :8080
-	DatabaseURL       string        // required
+	DatabaseURL       string        // optional; empty means use the PG* variables
 	DBMaxConns        int32         // pool size, default 40
 	OrderHold         time.Duration // ORDER_HOLD_SECONDS, default 600
 	WebhookRetryBase  time.Duration // WEBHOOK_RETRY_BASE_SECONDS, default 2
@@ -22,9 +24,6 @@ type Config struct {
 // Load reads the environment.
 func Load() (Config, error) {
 	c := Config{Addr: env("ADDR", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL")}
-	if c.DatabaseURL == "" {
-		return c, fmt.Errorf("DATABASE_URL is required")
-	}
 	n, err := positiveInt("DB_MAX_CONNS", 40)
 	if err != nil {
 		return c, err
