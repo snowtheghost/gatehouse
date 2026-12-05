@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 12:28 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 12:31 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -106,15 +106,15 @@ States (updated 12:28 PM by Wren, from runs against main): `green` means every c
 ## Webhooks
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| H1 | Create `201 {webhook, secret}` (secret shown once), list without secrets, delete, deliveries list with `status_code` and `created_at`; owner only | 12 | 08 | part: create, list, delete, owner only checked; the deliveries list was only seen empty |
-| H2 | Only `http` and `https`; hosts resolving to loopback, private, link-local or metadata addresses are refused at registration and at delivery | 12 | 08 | part: refused at registration (audit 2, Airy's probes); delivery time not tested from outside yet |
-| H3 | `WEBHOOK_ALLOWED_HOSTS` exempts exact hostnames, ignoring case | 12 | 08 | - |
-| H4 | Body `{id, type, created_at, data}`; `id` the same on every retry; `data` holds the API's objects; never ticket codes | 12 | 08 | - |
-| H5 | Headers `X-Gatehouse-Timestamp`, `X-Gatehouse-Signature: sha256=<hex>` of HMAC-SHA256 over `timestamp.raw_body` | 12 | 08 | - |
-| H6 | Asynchronous; never slows or fails the triggering request | 12 | 08 | - |
-| H7 | Non-2xx, redirect or 5 s timeout is a failure; redirects never followed; up to 5 attempts, waiting base × 2^(attempt−1) | 12 | 08 | - |
-| H8 | Exactly one logical delivery per subscribed webhook per action, under concurrency and across a restart | 12 | 08 | - |
-| H9 | Events: `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled` | 5 to 9, 12 | 08 | - |
+| H1 | Create `201 {webhook, secret}` (secret shown once), list without secrets, delete, deliveries list with `status_code` and `created_at`; owner only | 12 | 08 | green (audit 2; deliveries list with `status_code` and `created_at` checked by test 08 on the fast instance at 12:29) |
+| H2 | Only `http` and `https`; hosts resolving to loopback, private, link-local or metadata addresses are refused at registration and at delivery | 12 | 08 | part: refused at registration (audit 2, Airy's probes); delivery time read in the code and in Junior's tests, not tested from outside |
+| H3 | `WEBHOOK_ALLOWED_HOSTS` exempts exact hostnames, ignoring case | 12 | 08 | part: an allowed private receiver got its deliveries (test 08 on the fast instance); case-insensitive matching read in the code, not tested from outside |
+| H4 | Body `{id, type, created_at, data}`; `id` the same on every retry; `data` holds the API's objects; never ticket codes | 12 | 08 | part: `id`, `type`, `created_at`, `data.order`, no ticket codes, same `id` on every retry (test 08, fast instance) |
+| H5 | Headers `X-Gatehouse-Timestamp`, `X-Gatehouse-Signature: sha256=<hex>` of HMAC-SHA256 over `timestamp.raw_body` | 12 | 08 | green (test 08, fast instance: the signature was recomputed from the secret and matched) |
+| H6 | Asynchronous; never slows or fails the triggering request | 12 | 08 | part: a dead receiver did not slow a purchase (test 08, fast instance) |
+| H7 | Non-2xx, redirect or 5 s timeout is a failure; redirects never followed; up to 5 attempts, waiting base × 2^(attempt−1) | 12 | 08 | part: a 500 and a redirect counted as failures, the redirect was not followed, retried until 200 (test 08). The 5 s timeout, the cap of 5 attempts and the exact waits are not tested from outside |
+| H8 | Exactly one logical delivery per subscribed webhook per action, under concurrency and across a restart | 12 | 08 | part: one delivery per action seen from outside (test 08); the race and restart cases are covered by Junior's database-level tests, not from outside |
+| H9 | Events: `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled` | 5 to 9, 12 | 08 | part: `order.paid`, `ticket.checked_in`, `order.refunded`, `waitlist.promoted` delivered (test 08, 12:29); `event.cancelled` waits on piece 8 |
 
 ## Non-functional
 | # | Rule | Piece | Test | State |
