@@ -1,0 +1,55 @@
+# `docker compose up` starts everything. Defaults below are the spec's; override any of them
+# from the shell or an .env file. GATEHOUSE_PORT only exists to run copies side by side.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gatehouse
+      POSTGRES_USER: gatehouse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gatehouse-local}  # local default; the db is not published
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatehouse -d gatehouse"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2g
+
+  app:
+    build: .
+    ports:
+      - "${GATEHOUSE_PORT:-8080}:8080"
+    environment:
+      ORDER_HOLD_SECONDS: ${ORDER_HOLD_SECONDS:-600}
+      WEBHOOK_RETRY_BASE_SECONDS: ${WEBHOOK_RETRY_BASE_SECONDS:-2}
+      WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: gatehouse
+      PGUSER: gatehouse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-gatehouse-local}
+      PGSSLMODE: disable
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/gatehouse", "healthcheck"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1g
+
+volumes:
+  dbdata:
