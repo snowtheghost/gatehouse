@@ -14,8 +14,10 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/clock"
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
+	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/idem"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
 
@@ -26,6 +28,7 @@ type Service struct {
 	events   *events.Service
 	webhooks *webhooks.Service
 	releaser Releaser
+	teams    *teams.Service
 }
 
 // Releaser gives inventory back to sale, waitlist first: waitlist.Service.Release, the only
@@ -40,8 +43,8 @@ func NewService(pool *pgxpool.Pool, store Store, hold time.Duration) *Service {
 
 // Wire gives the order use cases the other domains they call. main calls it once, after
 // NewService, because the waitlist service needs this service before it exists.
-func (s *Service) Wire(ev *events.Service, wh *webhooks.Service, rel Releaser) {
-	s.events, s.webhooks, s.releaser = ev, wh, rel
+func (s *Service) Wire(ev *events.Service, wh *webhooks.Service, rel Releaser, tm *teams.Service) {
+	s.events, s.webhooks, s.releaser, s.teams = ev, wh, rel, tm
 }
 
 func (s *Service) withItems(ctx context.Context, q db.Q, o Order, err error) (Order, error) {
@@ -66,13 +69,23 @@ func (s *Service) OrderInOrg(ctx context.Context, q db.Q, orgID, orderID string)
 }
 
 // OrderVisibleTo is the scoped loader for /orders/{orderId}: the order if userID is its
-// buyer or an owner/staff of the event's org, else 404. Pay and cancel then answer 403
-// when !access.Buyer (a member who isn't the buyer).
+// buyer, or an owner/staff of the event's org who covers the event (Addendum A, rule 8),
+// else 404. The buyer's own access never depends on teams (rule 9). Pay and cancel then
+// answer 403 when !access.Buyer (a member who isn't the buyer).
 func (s *Service) OrderVisibleTo(ctx context.Context, q db.Q, userID, orderID string) (Order, Access, error) {
 	if !ids.Plausible(orderID) {
 		return Order{}, Access{}, apperr.NotFoundf("order")
 	}
 	o, a, err := s.store.OrderVisibleTo(ctx, q, userID, orderID)
+	if err == nil && !a.Buyer {
+		sc, serr := s.teams.ScopeFor(ctx, q, o.OrgID, userID, httpx.Role(a.Role))
+		if serr != nil {
+			return Order{}, Access{}, serr
+		}
+		if !sc.Covers(a.TeamID) {
+			return Order{}, Access{}, apperr.NotFoundf("order")
+		}
+	}
 	o, err = s.withItems(ctx, q, o, err)
 	return o, a, err
 }
@@ -453,10 +466,15 @@ func (s *Service) BuyerOrders(ctx context.Context, userID string, after int64, f
 	return s.withItemsAll(ctx, list, err)
 }
 
-// OrgOrders lists the orders for orgID's events, oldest first. The caller is a member
+// OrgOrders lists the orders for the events of orgID that userID covers (Addendum A, rule
+// 8: every event for an owner or staff in no team), oldest first. The caller is a member
 // (httpx.Org checked it).
-func (s *Service) OrgOrders(ctx context.Context, orgID string, after int64, fetch int) ([]Order, error) {
-	list, err := s.store.OrgOrders(ctx, s.pool, orgID, after, fetch)
+func (s *Service) OrgOrders(ctx context.Context, orgID, userID string, role httpx.Role, after int64, fetch int) ([]Order, error) {
+	sc, err := s.teams.ScopeFor(ctx, s.pool, orgID, userID, role)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.OrgOrders(ctx, s.pool, orgID, sc.All(), sc.CoveredIDs(), after, fetch)
 	return s.withItemsAll(ctx, list, err)
 }
 

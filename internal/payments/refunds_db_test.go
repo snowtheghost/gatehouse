@@ -15,6 +15,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
 	"github.com/snowtheghost/gatehouse/internal/platform/dbtest"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/waitlist"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
@@ -30,8 +31,9 @@ func TestRefundAllTickets(t *testing.T) {
 	ord := orders.NewService(pool, orders.PG{}, time.Minute)
 	wh := webhooks.NewService(pool, webhooks.PG{})
 	wl := waitlist.NewService(pool, waitlist.PG{}, ev, ord, wh)
-	ord.Wire(ev, wh, wl)
-	svc := payments.NewRefunds(pool, payments.RefundPG{}, payments.NewService(pool, payments.PG{}, ord, wh), ord, ev, wl, wh)
+	tm := teams.NewService(pool, teams.PG{})
+	ord.Wire(ev, wh, wl, tm)
+	svc := payments.NewRefunds(pool, payments.RefundPG{}, payments.NewService(pool, payments.PG{}, ord, wh), ord, ev, wl, wh, tm)
 
 	owner, buyer := dbtest.User(t, pool), dbtest.User(t, pool)
 	org, other := dbtest.Org(t, pool, owner), dbtest.Org(t, pool, dbtest.User(t, pool))

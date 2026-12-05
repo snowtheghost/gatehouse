@@ -10,13 +10,15 @@ import "github.com/snowtheghost/gatehouse/internal/platform/clock"
 type LedgerEntry struct {
 	Seq         int64      `json:"-"`
 	ID          string     `json:"id"`
+	OrgID       string     `json:"org_id"` // spec: "Ledger entry | org, order, type, amount_cents, created_at"
 	OrderID     string     `json:"order_id"`
 	Type        string     `json:"type"`
 	AmountCents int64      `json:"amount_cents"`
 	CreatedAt   clock.Time `json:"created_at"`
 }
 
-// LedgerSummary covers the whole org, whatever page is returned.
+// LedgerSummary covers the whole org, whatever page is returned; for a lead, every entry of
+// the events they lead (Addendum A), the same entries the pages list.
 type LedgerSummary struct {
 	GrossCents    int64 `json:"gross_cents"`
 	RefundedCents int64 `json:"refunded_cents"`

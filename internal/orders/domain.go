@@ -76,8 +76,10 @@ type EventRef struct {
 
 // Access says how a caller can see an order (from OrderVisibleTo).
 type Access struct {
-	Buyer  bool // the caller placed the order: may pay or cancel it
-	Member bool // the caller is owner or staff of the event's org: may view it only
+	Buyer  bool    // the caller placed the order: may pay or cancel it
+	Member bool    // the caller is owner or staff of the event's org: may view it only
+	Role   string  // the caller's role in the event's org; "" when not a member
+	TeamID *string // the team of the order's event; nil when it has none (Addendum A)
 }
 
 // The rules for creating an order (spec "Creating an order"). No SQL, no HTTP.

@@ -86,7 +86,7 @@ func (h handlers) orgOrders(c *httpx.Ctx, _ struct{}) error {
 	if err != nil {
 		return err
 	}
-	rows, err := h.svc.OrgOrders(c.Context(), c.OrgID, req.After, req.Fetch())
+	rows, err := h.svc.OrgOrders(c.Context(), c.OrgID, c.Caller.UserID, c.Role, req.After, req.Fetch())
 	if err != nil {
 		return err
 	}

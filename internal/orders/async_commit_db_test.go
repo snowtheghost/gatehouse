@@ -40,7 +40,7 @@ func TestOnlyPendingCreateCommitsAsync(t *testing.T) {
 	st := &recordingStore{}
 	ev := events.NewService(pool, events.PG{})
 	ord := orders.NewService(pool, st, time.Minute)
-	ord.Wire(ev, webhooks.NewService(pool, webhooks.PG{}), nil) // Create never releases
+	ord.Wire(ev, webhooks.NewService(pool, webhooks.PG{}), nil, nil) // Create never releases nor reads a scope
 	buyer := dbtest.User(t, pool)
 	org := dbtest.Org(t, pool, dbtest.User(t, pool))
 	evt := dbtest.Event(t, pool, org, events.Published)

@@ -82,8 +82,8 @@ func run() error {
 	checkinSvc := checkin.NewService(pool, checkin.PG{}, eventsSvc, webhooksSvc)
 	attendeesSvc := attendees.NewService(pool, attendees.PG{}, eventsSvc)
 	paymentsSvc := payments.NewService(pool, payments.PG{}, ordersSvc, webhooksSvc)
-	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc)
-	refundsSvc := payments.NewRefunds(pool, payments.RefundPG{}, paymentsSvc, ordersSvc, eventsSvc, waitlistSvc, webhooksSvc)
+	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc, teamsSvc)
+	refundsSvc := payments.NewRefunds(pool, payments.RefundPG{}, paymentsSvc, ordersSvc, eventsSvc, waitlistSvc, webhooksSvc, teamsSvc)
 	cancelSvc := events.NewCancels(pool, events.CancelPG{}, eventsSvc, refundsSvc, waitlistSvc, webhooksSvc)
 
 	// Routes.

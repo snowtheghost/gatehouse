@@ -41,6 +41,8 @@ type Store interface {
 	ItemsOf(ctx context.Context, q db.Q, orderIDs []string) (map[string][]Item, error)
 	// Lists, oldest first: up to limit rows with seq > after.
 	BuyerOrders(ctx context.Context, q db.Q, userID string, after int64, limit int) ([]Order, error)
-	OrgOrders(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]Order, error)
+	// OrgOrders lists orgID's orders for every event when all, else only for events with no
+	// team or a team in covered (Addendum A: the caller's teams.Scope).
+	OrgOrders(ctx context.Context, q db.Q, orgID string, all bool, covered []string, after int64, limit int) ([]Order, error)
 	HolderTickets(ctx context.Context, q db.Q, email string, after int64, limit int) ([]Ticket, error)
 }

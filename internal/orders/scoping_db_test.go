@@ -11,6 +11,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/orgs"
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/dbtest"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
 
@@ -29,7 +30,8 @@ func TestScopedLoadersRefuseOtherOrgs(t *testing.T) {
 	ev := events.NewService(pool, events.PG{})
 	ord := orders.NewService(pool, orders.PG{}, time.Minute)
 	wh := webhooks.NewService(pool, webhooks.PG{})
-	og := orgs.NewService(pool, orgs.PG{}, nil) // MemberRole only; nil identity service is never used
+	og := orgs.NewService(pool, orgs.PG{}, nil)               // MemberRole only; nil identity service is never used
+	ord.Wire(ev, wh, nil, teams.NewService(pool, teams.PG{})) // OrderVisibleTo reads the team scope
 
 	ownerA, ownerB, staffA, buyer, stranger := dbtest.User(t, pool), dbtest.User(t, pool), dbtest.User(t, pool), dbtest.User(t, pool), dbtest.User(t, pool)
 	orgA, orgB := dbtest.Org(t, pool, ownerA), dbtest.Org(t, pool, ownerB)
