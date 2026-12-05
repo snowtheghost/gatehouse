@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -104,7 +105,12 @@ func guardInput(next http.Handler) http.Handler {
 			WriteErrorCode(w, http.StatusBadRequest, "validation_error", "invalid characters in path")
 			return
 		}
-		for k, vs := range r.URL.Query() {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil { // URL.Query() would silently drop the bad pair (e.g. ?cursor=%zz)
+			WriteErrorCode(w, http.StatusBadRequest, "validation_error", "malformed query string")
+			return
+		}
+		for k, vs := range query {
 			if bad(k) {
 				WriteErrorCode(w, http.StatusBadRequest, "validation_error", "invalid characters in query")
 				return

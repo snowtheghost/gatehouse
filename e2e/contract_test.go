@@ -29,6 +29,7 @@ func TestInvalidCharactersInURLAre400(t *testing.T) {
 	base := baseURL(t)
 	expectErr(t, do(t, "GET", base+"/api/me?x=%00", "", nil), 400, "validation_error")
 	expectErr(t, do(t, "GET", base+"/api/nope%00", "", nil), 400, "validation_error")
+	expectErr(t, do(t, "GET", base+"/api/me?cursor=%zz", "", nil), 400, "validation_error")
 }
 
 func TestNosniffOnEveryResponse(t *testing.T) {

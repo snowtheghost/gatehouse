@@ -205,10 +205,10 @@ func TestPagination(t *testing.T) {
 	if _, p3 := getPage(t, h, "?limit=99999999999999999999999"); len(p3.Items) != 100 {
 		t.Fatalf("huge limit: len=%d", len(p3.Items))
 	}
-	for _, q := range []string{"?limit=0", "?limit=-1", "?limit=abc", "?limit=", "?cursor=abc", "?cursor=",
+	for _, q := range []string{"?limit=0", "?limit=-1", "?limit=abc", "?limit=", "?cursor=abc", "?cursor=", "?cursor=%zz",
 		"?cursor=" + NewCursors([]byte("other")).Sign("/list", 5),
 		"?cursor=" + NewCursors([]byte("test-secret")).Sign("/other-list", 5)} {
-		if st, _ := getPage(t, h, q); st != 400 {
+		if st, _ := getPage(t, Wrap(h), q); st != 400 {
 			t.Errorf("%s: got %d, want 400", q, st)
 		}
 	}
