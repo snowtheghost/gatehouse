@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:06 PM**
+**Last updated: 12:10 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -115,7 +115,10 @@ See `DECISIONS.md` (D1 to D8 so far: Go + Postgres, argon2id, in-process workers
 - The 7 skipped are timing and webhook-delivery tests that only run on the fast instance. The 7 blocked are `test_11_tenant.py`, whose fixture pays for a ticket.
 - **Known limit, not fixed:** a header value holding a DEL character gets a plain-text 400 from Go's server before our code runs (found by Junior, confirmed by Airy and Wren). It made one hidden test fail in 2 of the 8 runs Wren counted, so that case now has its own test. See `SECURITY.md`.
 
-**Spec audit (Wren, 11:42, `hidden-tests/audit_spec.py`):** every rule in the spec for what was merged then (runtime contract, pagination, auth, orgs and members, events and ticket types, covers), checked against the running app in the spec's order. 129 checks, 128 pass on e91b3cf. The one miss is the event cancel route, which is not built yet. Not covered by the run: the 24 hour token expiry (read in the code, not waited out) and the cold start on a clean machine. Check-in, waitlist and webhooks merged after the audit and are not in it yet.
+**Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
+- Part 1, `hidden-tests/audit_spec.py` (runtime contract, pagination, auth, orgs and members, events and ticket types, covers): 129 checks, 128 pass on main at 11:59. The one miss is the event cancel route, not built yet. It found D8.
+- Part 2, `hidden-tests/audit_spec_2.py` (order creation and reads, idempotency, check-in, attendees, CSV import and export, waitlist join and leave, webhook registration): 92 checks, 92 pass on main at 12:08. Paid tickets come from free orders, so check-in is exercised without the pay route.
+- Not covered by either: pay, cancel, expiry, refunds, ledger, event cancel, void tickets, waitlist promotion, webhook delivery (routes not built or rules that need them); the 24 hour token expiry (read in the code, not waited out); the cold start on a clean machine.
 
 **Correction (Wren, 11:33):** every score posted before 11:33 was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner now prints planned, run, passed, failed, skipped and blocked separately.
 
