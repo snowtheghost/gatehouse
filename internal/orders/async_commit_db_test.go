@@ -47,16 +47,16 @@ func TestOnlyPendingCreateCommitsAsync(t *testing.T) {
 	paidTT, freeTT := dbtest.TicketType(t, pool, evt, 500, 10, 0, 0), dbtest.TicketType(t, pool, evt, 0, 10, 0, 0)
 
 	key := ids.TicketCode()
-	if status, _, err := ord.Create(ctx, buyer, evt, key, []orders.Line{{TicketTypeID: paidTT, Quantity: 1}}); err != nil || status != 201 {
+	if status, _, err := ord.Create(ctx, buyer, evt, key, []orders.Line{{TicketTypeID: paidTT, Quantity: 1}}, nil); err != nil || status != 201 {
 		t.Fatalf("pending order: %d %v", status, err)
 	}
 	if len(st.settings) != 1 || st.settings[0] != "off" {
 		t.Fatalf("pending order: want one async commit with the setting off, got %v", st.settings)
 	}
-	if status, _, err := ord.Create(ctx, buyer, evt, key, []orders.Line{{TicketTypeID: paidTT, Quantity: 1}}); err != nil || status != 201 {
+	if status, _, err := ord.Create(ctx, buyer, evt, key, []orders.Line{{TicketTypeID: paidTT, Quantity: 1}}, nil); err != nil || status != 201 {
 		t.Fatalf("replay: %d %v", status, err)
 	}
-	if status, _, err := ord.Create(ctx, buyer, evt, ids.TicketCode(), []orders.Line{{TicketTypeID: freeTT, Quantity: 2}}); err != nil || status != 201 {
+	if status, _, err := ord.Create(ctx, buyer, evt, ids.TicketCode(), []orders.Line{{TicketTypeID: freeTT, Quantity: 2}}, nil); err != nil || status != 201 {
 		t.Fatalf("free order: %d %v", status, err)
 	}
 	if len(st.settings) != 1 {

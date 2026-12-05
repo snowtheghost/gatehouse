@@ -51,6 +51,15 @@ const (
 	RateLimited = "rate_limited"
 )
 
+// Addendum B, promo codes (piece B2).
+const (
+	InvalidPromoCode        = "invalid_promo_code"         // 400
+	PromoCodeTaken          = "promo_code_taken"           // 409
+	PromoCodeExhausted      = "promo_code_exhausted"       // 409
+	PromoCodeAlreadyUsed    = "promo_code_already_used"    // 409
+	MaxRedemptionsBelowUsed = "max_redemptions_below_used" // 409
+)
+
 // Error is an expected failure with a spec error code and a human-readable message.
 // The message is sent to the client, so it must never contain secrets.
 type Error struct {

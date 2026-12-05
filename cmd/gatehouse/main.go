@@ -30,6 +30,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
 	"github.com/snowtheghost/gatehouse/internal/platform/health"
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
+	"github.com/snowtheghost/gatehouse/internal/promos"
 	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/waitlist"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
@@ -76,6 +77,7 @@ func run() error {
 	teamsSvc := teams.NewService(pool, teams.PG{})
 	eventsSvc := events.NewService(pool, events.PG{}).WithTeams(teamsSvc) // org routes see events through the team scope
 	ordersSvc := orders.NewService(pool, orders.PG{}, cfg.OrderHold)
+	promosSvc := promos.NewService(pool, promos.PG{}, eventsSvc)
 	webhooksSvc := webhooks.NewService(pool, webhooks.PG{}).WithDelivery(cfg.WebhookAllowHosts, cfg.WebhookRetryBase).WithTeams(teamsSvc)
 	waitlistSvc := waitlist.NewService(pool, waitlist.PG{}, eventsSvc, ordersSvc, webhooksSvc)
 	mediaSvc := media.NewService(pool, media.PG{}, eventsSvc)
@@ -83,8 +85,9 @@ func run() error {
 	attendeesSvc := attendees.NewService(pool, attendees.PG{}, eventsSvc)
 	paymentsSvc := payments.NewService(pool, payments.PG{}, ordersSvc, webhooksSvc)
 	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc, teamsSvc)
+	ordersSvc.WithPromos(promosSvc)
 	refundsSvc := payments.NewRefunds(pool, payments.RefundPG{}, paymentsSvc, ordersSvc, eventsSvc, waitlistSvc, webhooksSvc, teamsSvc)
-	cancelSvc := events.NewCancels(pool, events.CancelPG{}, eventsSvc, refundsSvc, waitlistSvc, webhooksSvc)
+	cancelSvc := events.NewCancels(pool, events.CancelPG{}, eventsSvc, refundsSvc, waitlistSvc, webhooksSvc).WithPromos(promosSvc)
 
 	// Routes.
 	p := httpx.NewPipeline(identity.Authenticator{Svc: identitySvc}, orgsSvc, httpx.NewCursors(cursorSecret))
@@ -96,6 +99,7 @@ func run() error {
 	events.Register(mux, p, eventsSvc)
 	events.RegisterCancel(mux, p, cancelSvc)
 	orders.Register(mux, p, ordersSvc)
+	promos.Register(mux, p, promosSvc, eventsSvc)
 	payments.Register(mux, p, paymentsSvc)
 	payments.RegisterRefunds(mux, p, refundsSvc)
 	waitlist.Register(mux, p, waitlistSvc)

@@ -17,6 +17,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/idem"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
+	"github.com/snowtheghost/gatehouse/internal/promos"
 	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
@@ -29,6 +30,7 @@ type Service struct {
 	webhooks *webhooks.Service
 	releaser Releaser
 	teams    *teams.Service
+	promos   *promos.Service
 }
 
 // Releaser gives inventory back to sale, waitlist first: waitlist.Service.Release, the only
@@ -39,6 +41,13 @@ type Releaser interface {
 
 func NewService(pool *pgxpool.Pool, store Store, hold time.Duration) *Service {
 	return &Service{pool: pool, store: store, hold: hold}
+}
+
+// WithPromos gives order create and release the promo codes (Addendum B, piece B2). main
+// calls it once, with Wire.
+func (s *Service) WithPromos(p *promos.Service) *Service {
+	s.promos = p
+	return s
 }
 
 // Wire gives the order use cases the other domains they call. main calls it once, after
@@ -163,37 +172,45 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 
 // Create places buyerID's order for lines on a published event, idempotently under key,
 // and returns the response to send: the new order's (201), or the stored response when
-// the same request with this key already succeeded. All in ONE transaction:
+// the same request with this key already succeeded. promoCode is the optional promo code
+// (nil: none, D25). All in ONE transaction:
 //
 //  1. lock the event row FOR SHARE (404 unless published). Every change to an event or its
 //     ticket types locks that row first (piece 3, event cancel), so names, prices, limits
 //     and sales windows cannot change until we commit; only the counters can;
 //  2. 400 unless every line is a ticket type of this event within its max_per_order;
-//  3. claim the key: a replay returns the stored response, another body is 409;
-//  4. 409 sales_closed unless every line is on sale;
-//  5. the inventory, as late as possible so each ticket type stays locked only briefly
+//  3. with a promo code, 400 invalid_promo_code unless it is usable for these lines (read
+//     without a lock: promos.Lookup);
+//  4. claim the key: a replay returns the stored response, another body is 409;
+//  5. 409 sales_closed unless every line is on sale;
+//  6. the inventory, as late as possible so each ticket type stays locked only briefly
 //     when 50 buyers want it: lock the ticket types in ascending id order (the platform
 //     lock), 409 sold_out unless every line fits in remaining (all or nothing);
-//  6. price every ticket (Addendum B): discounts holds the per-ticket promo discount by
-//     ticket type id, empty without a code (B2 fills it here, after its promo row lock,
-//     which always comes after the ticket type locks); NewOrder prices each line through
-//     PriceTicket and the order is free only at total 0;
-//  7. insert the order row, then the items, the counters, and for a free order its
-//     tickets and order.paid; store the response under the key.
+//  7. with a promo code, its row lock (after the ticket types, always), the code checked
+//     again, 409 promo_code_exhausted, then 409 promo_code_already_used (promos.Claim, D24);
+//  8. price every ticket (Addendum B): discounts holds the per-ticket promo discount by
+//     ticket type id, empty without a code (filled from the claimed code, eligible ticket
+//     types only, never the fee); NewOrder prices each line through PriceTicket and the
+//     order is free only at total 0;
+//  9. insert the order row and, with a code, its redemption (promos.Record), then the
+//     items, the counters, and for a free order its tickets and order.paid; store the
+//     response under the key.
 //
 // Nothing that references a ticket type (items, tickets) is written before step 5: its
 // foreign key check would share-lock the ticket type row and deadlock against another
 // order's FOR UPDATE. Any error rolls everything back: nothing is held, nothing is
 // inserted and the key stays unused (T12, T20).
-func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, lines []Line) (status int, body []byte, err error) {
+func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, lines []Line, promoCode *string) (status int, body []byte, err error) {
 	merged, err := MergeLines(lines)
 	if err != nil {
 		return 0, nil, err
 	}
+	code := CanonicalCode(promoCode)
 	hash := idem.Hash(struct {
-		EventID string `json:"event_id"`
-		Items   []Line `json:"items"`
-	}{eventID, merged})
+		EventID   string  `json:"event_id"`
+		Items     []Line  `json:"items"`
+		PromoCode *string `json:"promo_code,omitempty"` // omitted without a code: bodies from before B2 hash the same
+	}{eventID, merged, code})
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		status, body = 0, nil // InTx may run fn again: nothing from a failed run counts
 		ev, err := s.lockPublishedEvent(ctx, tx, eventID)
@@ -207,6 +224,15 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 		if err := CheckLines(eventID, merged, tts); err != nil {
 			return err
 		}
+		now := clock.Now()
+		var promo *promos.Promo
+		if code != nil {
+			p, err := s.promos.Lookup(ctx, tx, ev.OrgID, ev.ID, *code, lineTypes(merged), now)
+			if err != nil {
+				return err
+			}
+			promo = &p
+		}
 		replay, err := idem.Begin(ctx, tx, buyerID, idemScope, key, hash)
 		if err != nil {
 			return err
@@ -215,7 +241,6 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 			status, body = replay.Status, replay.Body
 			return nil
 		}
-		now := clock.Now()
 		if err := CheckOnSale(merged, tts, ev.StartsAt, now); err != nil {
 			return err
 		}
@@ -227,6 +252,14 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 			return err
 		}
 		discounts := map[string]int64{} // per-ticket promo discount by ticket type id: B2 fills it; nothing else does
+		if promo != nil {
+			claimed, err := s.promos.Claim(ctx, tx, *promo, buyerID, lineTypes(merged), now)
+			if err != nil {
+				return err
+			}
+			claimed.FillDiscounts(discounts, locked)
+			promo = &claimed
+		}
 		o := NewOrder(ids.New(ids.Order), ev.OrgID, ev.ID, buyerID, merged, locked, discounts, ev.TaxRateBps, now, s.hold)
 		var paidAt *time.Time
 		if o.Status == Paid {
@@ -237,6 +270,11 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 			return err
 		}
 		o.Items = items
+		if promo != nil {
+			if err := s.promos.Record(ctx, tx, *promo, buyerID, o.ID); err != nil {
+				return err
+			}
+		}
 		v, err := s.fill(ctx, tx, o)
 		if err != nil {
 			return err
@@ -384,11 +422,17 @@ func (s *Service) Fulfil(ctx context.Context, tx db.Q, o Order) ([]Ticket, error
 }
 
 // ReleaseHeld gives back the units a pending order holds, inside tx, through Release
-// (waitlist first). The caller has already moved the order out of pending (expired or
-// cancelled) in tx, with a conditional UPDATE, so this runs at most once per order.
+// (waitlist first), and its promo code redemption, if any (Addendum B: "If the order
+// expires or is cancelled before it is paid, the redemption is released"). The caller has
+// already moved the order out of pending (expired or cancelled) in tx, with a conditional
+// UPDATE, so this runs at most once per order. Locks: order row (the caller), ticket types,
+// then the promo row.
 func (s *Service) ReleaseHeld(ctx context.Context, tx db.Q, o Order) error {
 	tts, err := s.lockTicketTypes(ctx, tx, o.EventID, linesOf(o.Items))
 	if err != nil {
+		return err
+	}
+	if err := s.promos.Release(ctx, tx, o.OrgID, o.ID); err != nil {
 		return err
 	}
 	for _, it := range o.Items {

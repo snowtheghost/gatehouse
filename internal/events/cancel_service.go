@@ -21,6 +21,7 @@ type Cancels struct {
 	refunds  Refunder
 	release  Releaser
 	webhooks *webhooks.Service
+	promos   PromoReleaser
 }
 
 // Refunder is payments.Refunds (piece 6).
@@ -34,6 +35,20 @@ type Refunder interface {
 // Releaser is waitlist.Service: the only way inventory comes back.
 type Releaser interface {
 	ReleaseUnits(ctx context.Context, tx db.Q, tt TicketType, units int, from Counter) error
+}
+
+// PromoReleaser is promos.Service (Addendum B): it releases the promo code redemptions of
+// the event's pending orders, which the cancel cancels before they are paid.
+type PromoReleaser interface {
+	// ReleasePending locks the event's promo codes (after the ticket types) and deletes the
+	// redemptions of its orders still pending, inside tx.
+	ReleasePending(ctx context.Context, tx db.Q, orgID, eventID string) error
+}
+
+// WithPromos gives the cancel the promo codes. main calls it once, after NewCancels.
+func (s *Cancels) WithPromos(p PromoReleaser) *Cancels {
+	s.promos = p
+	return s
 }
 
 func NewCancels(pool *pgxpool.Pool, store CancelStore, ev *Service, refunds Refunder, release Releaser, wh *webhooks.Service) *Cancels {
@@ -85,7 +100,10 @@ func (s *Cancels) Cancel(ctx context.Context, orgID, eventID string) (Event, err
 //     refunds queue on the order rows held since step 2; imports insert new tickets);
 //  6. void every ticket still not void (comp tickets from CSV import: no order, no payment,
 //     never refunded) and release their units;
-//  7. cancel every pending order (status cancelled) and release the units they held;
+//  7. cancel every pending order (status cancelled) and release the units they held; their
+//     promo code redemptions are released first (Addendum B: an order cancelled before it
+//     is paid releases its redemption), under the promo row locks, taken after the ticket
+//     types like everywhere else;
 //  8. clear the waitlist;
 //  9. event.cancelled, last.
 func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, error) {
@@ -127,6 +145,9 @@ func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, err
 			return err
 		}
 		if err := s.releaseUnits(ctx, tx, tts, sold, FromSold); err != nil {
+			return err
+		}
+		if err := s.promos.ReleasePending(ctx, tx, orgID, eventID); err != nil {
 			return err
 		}
 		held, err := s.store.CancelPendingOrders(ctx, tx, orgID, eventID)
