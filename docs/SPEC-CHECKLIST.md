@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 1:27 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 1:35 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -124,30 +124,30 @@ Full text: `docs/ADDENDUM-A.md`. Released to us at 1:00 PM. Hidden tests: `hidde
 | TA1 | `POST /teams`: owner creates root teams; the lead of a team or of any ancestor creates child teams under it; other staff 403; `201 {team}` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
 | TA2 | `GET /teams`: any org member, paginated, each with `id`, `name`, `parent_team_id` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
 | TA3 | `PATCH /teams/{id}`: owner only, `name` and/or `parent_team_id`, `200 {team}` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA4 | `DELETE /teams/{id}`: owner only, `204`; `409 team_not_empty` with child teams or events; removes its memberships | T1 | 12 | part: owner only, child teams and memberships checked (1:26); the event case waits on T2 |
+| TA4 | `DELETE /teams/{id}`: owner only, `204`; `409 team_not_empty` with child teams or events; removes its memberships | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
 | TA5 | `GET /teams/{id}/members`: any org member, paginated `{user, role}` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
 | TA6 | `POST /teams/{id}/members` `user_id`, `role` (`lead` or `member`): `201 {team_id, user, role}`; user must be an org member, else 404; already in that team `409 already_member` whatever the role | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
 | TA7 | `DELETE /teams/{id}/members/{userId}`: `204`; not in it 404 | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA8 | Owners add and remove anywhere. A lead adds and removes members and leads in any team of their subtree, but can only add users already in a team of that subtree | T1 | 12 | built; its test needs events (T2) |
-| TA9 | Only an owner can add a user to their first team or remove a user from their last team; a lead who tries gets 403, removing themselves included | T1 | 12 | part: the last-team race passes (1:26); the rest needs events (T2) |
-| TA10 | Staff without the right to manage a team get 403; teams of other orgs are 404 | T1 | 12 | built; its test needs events (T2) |
+| TA8 | Owners add and remove anywhere. A lead adds and removes members and leads in any team of their subtree, but can only add users already in a team of that subtree | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA9 | Only an owner can add a user to their first team or remove a user from their last team; a lead who tries gets 403, removing themselves included | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA10 | Staff without the right to manage a team get 403; teams of other orgs are 404 | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
 | TA11 | Teams nest up to 5 levels (root is 1); creating or moving so that any team would be deeper is `400 team_too_deep` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
 | TA12 | A parent that is the team itself or a descendant is `400 team_cycle` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
-| TA13 | Removing a user from the org removes them from all its teams | T1 | 12 | built; its test needs events (T2) |
-| TA14 | Events carry `team_id` on every event object, null when none; settable on create and update; must be a team of the same org, else 404 | T2 | 12 | - |
-| TA15 | On create: staff in teams may set no team or a team they would cover (else 403, D13); staff in no team may set any team | T2 | 12 | - |
-| TA16 | Changing an event's team: owner, or leading both the current and the new team; leads cannot move to no team; anyone else who can see the event gets 403 | T2 | 12 | - |
-| TA17 | Owners keep full access; owners in teams are unaffected | T1 | 12 | - |
-| TA18 | Staff in no team keep access to every event | T1 | 12 | - |
-| TA19 | Staff in at least one team see and manage only events they cover (no team, or a team in the subtree of one of theirs); never up or sideways | T2, T3 | 12 | - |
-| TA20 | Events they can't see are 404 on every route that takes an event or something inside it: event, ticket types, publish, orders, tickets, check-in, attendees, CSV import and export, covers | T2, T3 | 12 | - |
-| TA21 | Event lists, attendee lists, order lists, the ledger and CSV exports are filtered by the same rule | T2, T3 | 12 | - |
-| TA22 | Public routes and buyers' own orders and tickets are not affected | T2, T3 | 12 | - |
+| TA13 | Removing a user from the org removes them from all its teams | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA14 | Events carry `team_id` on every event object, null when none; settable on create and update; must be a team of the same org, else 404 | T2 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA15 | On create: staff in teams may set no team or a team they would cover (else 403, D13); staff in no team may set any team | T2 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA16 | Changing an event's team: owner, or leading both the current and the new team; leads cannot move to no team; anyone else who can see the event gets 403 | T2 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA17 | Owners keep full access; owners in teams are unaffected | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA18 | Staff in no team keep access to every event | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
+| TA19 | Staff in at least one team see and manage only events they cover (no team, or a team in the subtree of one of theirs); never up or sideways | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
+| TA20 | Events they can't see are 404 on every route that takes an event or something inside it: event, ticket types, publish, orders, tickets, check-in, attendees, CSV import and export, covers | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
+| TA21 | Event lists, attendee lists, order lists, the ledger and CSV exports are filtered by the same rule | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
+| TA22 | Public routes and buyers' own orders and tickets are not affected | T2, T3 | 12 | part: the event side is green (1:34); orders and the ledger wait on T3 |
 | TA23 | A lead can refund orders of events they lead (403 on ones they cover but don't lead, D15) | T3 | 12 | - |
 | TA24 | A lead can view the ledger: only entries for events they lead, and `summary` covers the same entries | T3 | 12 | - |
 | TA25 | A lead can create, list and delete webhooks; sees and deletes only their own; their webhook receives only events for events they lead when the event fires; owner webhooks receive everything | T3 | 12 | - |
 | TA26 | A lead whose membership is removed keeps their webhooks, which receive nothing until they lead again | T3 | 12 | - |
-| TA27 | When a staff member leaves their last team they see every event again | T1 | 12 | - |
+| TA27 | When a staff member leaves their last team they see every event again | T1 | 12 | green on a build of main with T2 (Wren, 1:34) |
 | TA28 | New codes: 400 `team_too_deep`, `team_cycle`; 409 `team_not_empty`, `already_member` | T1 | 12 | green on a build of main with T1 (Wren, 1:26) |
 
 ## Non-functional

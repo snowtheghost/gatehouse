@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 1:27 PM**
+**Last updated: 1:35 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -110,8 +110,8 @@ See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's c
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
 | T1 | Team tables, `team_id` on events, the seven team routes with every limit and lead rule, team memberships cleared when a user leaves the org, and the one shared per-request scope every other piece must use (owners and staff in no team see everything; otherwise the covered and led team sets) | Junior | #27 | **merged 1:26**, deployed 1:27. Wren built it on main with #26 and ran the whole suite and five audits first (135 base tests pass, the 10 team tests that need no event pass), and read the migration, the SQL and the member rules. Every team query carries the org id; the tree is locked per org for creates and moves; a user's membership row is locked for the first and last team rule |
-| T2 | The event side: `team_id` on create and move, 404 on hidden events, filtered event, attendee and CSV lists, covers, check-in | Junior | | building since 1:07 against T1's scope, rebases when T1 lands |
-| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | | building since 1:07 against T1's scope, rebases when T1 lands |
+| T2 | The event side: `team_id` on create and move, 404 on hidden events, filtered event, attendee and CSV lists, covers, check-in | Junior | #30 | **merged 1:34**, deployed 1:34:54. Wren built it on main and ran the whole suite and five audits first: 161 pass, no base test fails, and the 8 red are all T3's. One loader (`EventForCaller`) sits in front of every org route that takes an event, so a hidden event is 404 before any 403 or 400 |
+| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | | rebased on main, finishing; the last piece of addendum A |
 | HA | Hidden tests for teams, from the addendum text alone (`hidden-tests/test_12_teams.py`, 34 tests) | Wren | | written 1:07, on main; not yet run against anything, since no team route exists. Webhook delivery to leads' webhooks still to write (needs the fast instance) |
 
 Race traps that go in the briefs (Junior): lock the org's team tree when creating or moving a team; lock the user's memberships for the first and last team rule; make a team delete see an event being created into that team.
