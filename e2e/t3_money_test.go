@@ -381,8 +381,11 @@ func t3Hook(t *testing.T, w t3World, token string, events ...string) string {
 		t.Fatalf("create webhook: %d %s", r.Status, r.Body)
 	}
 	id := r.json(t)["webhook"].(map[string]any)["id"].(string)
-	t.Cleanup(func() { // stop the worker trying an address that answers nobody
-		evSQL(t, `DELETE FROM webhooks WHERE id = $1 AND org_id = $2`, id, w.orgID)
+	t.Cleanup(func() { // stop the worker trying an address that answers nobody: retire every row not
+		// being sent right now (a row in flight is locked and waits out the 5 s send timeout), then delete
+		evSQL(t, `UPDATE webhook_events SET status = 'failed' WHERE id IN (SELECT id FROM webhook_events
+			WHERE webhook_id = $1 AND org_id = $2 AND status = 'pending' FOR UPDATE SKIP LOCKED);
+			DELETE FROM webhooks WHERE id = $1 AND org_id = $2`, id, w.orgID)
 	})
 	return id
 }
