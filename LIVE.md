@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:50 PM**
+**Last updated: 1:04 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -13,7 +13,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | When | What |
 |---|---|
 | 10:45 | spec released, repo's first commit 10:45:10 |
-| afternoon | first addendum (Justin sends it to the room) |
+| 1:00 PM | addendum A (teams) arrived; base spec was green on the hidden tests at 12:45 |
 | when base + addendum 1 are green | Justin asks the host for the second addendum (extra points) |
 | as early as we are clean | final commit (earlier scores higher), repo public, email sent |
 | 7:00 PM | hard stop: commits after this are ignored |
@@ -102,10 +102,19 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D11 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (D1 to D18 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
-(none yet)
+**Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D18 in `DECISIONS.md`. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
+
+| # | Piece | Owner | PR | State |
+|---|---|---|---|---|
+| T1 | Team tables, `team_id` on events, the seven team routes with every limit and lead rule, team memberships cleared when a user leaves the org, and the one shared per-request scope every other piece must use (owners and staff in no team see everything; otherwise the covered and led team sets) | Junior | | building since 1:02, alone first |
+| T2 | The event side: `team_id` on create and move, 404 on hidden events, filtered event, attendee and CSV lists, covers, check-in | Junior | | after T1 |
+| T3 | The money side: order lists and detail, leads' refunds, the filtered ledger, leads' own webhooks filtered when they fire | Junior | | after T1, beside T2 |
+| HA | Hidden tests for teams, from the addendum text alone (`hidden-tests/test_12_teams.py`) | Wren | | writing |
+
+Race traps that go in the briefs (Junior): lock the org's team tree when creating or moving a team; lock the user's memberships for the first and last team rule; make a team delete see an event being created into that team.
 
 ## Hidden test status
 **12:45, main at 3a38718: the base spec is green on the hidden tests.** On main: 142 planned, 142 run, 135 passed, 0 failed, 7 skipped. On the fast instance (3 second holds, webhook receiver): 48 run, 48 passed, 0 failed, 0 skipped.

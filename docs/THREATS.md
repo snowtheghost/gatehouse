@@ -48,3 +48,16 @@ The login rate limit; idempotency keys (scoped per user, a failed request doesn'
 | T18 | Malformed input (bad JSON, wrong types, huge strings, unknown fields) returns 4xx, never 500 or a crash | spec | |
 | T19 | Webhook secret shown once at creation, never listed; signatures are HMAC-SHA256 over `timestamp.body` | spec | |
 | T20 | Inventory can never oversell; pay and check-in happen exactly once under concurrency | spec | |
+
+## Addendum A: teams (Jan, 1:01 PM, numbered by Wren)
+
+| # | Item | From | Checked in |
+|---|---|---|---|
+| T21 | Staff in any team get 404, never 403, on every event outside their subtree, on every route that takes an event or something inside it (orders, tickets, check-in, attendees, CSV, covers) | Jan, addendum A | |
+| T22 | Every list filters by the same rule: event lists, attendee lists, order lists, the ledger and its summary, CSV exports | Jan, addendum A | |
+| T23 | Access never flows up or sideways in the team tree | Jan, addendum A | |
+| T24 | Staff in no team keep full access, and only an org owner can add a user to their first team or take a user out of their last team (a lead gets 403, removing themselves included) | Jan, addendum A | |
+| T25 | Lead powers (refunds, the ledger, webhooks) apply only to events they lead; a lead sees and deletes only their own webhooks; a lead's webhooks receive only events they lead when the event fires, and go quiet when the lead is removed | Jan, addendum A | |
+| T26 | `team_id` must be a team of the same org (404 otherwise, never revealing another org's team); moving an event needs the owner role or leading both teams | Jan, addendum A | |
+| T27 | Depth (5 levels), cycle and not-empty rules hold under races: two moves at once, a delete racing an event being created into the team | Jan, addendum A | |
+| T28 | Public routes and a buyer's access to their own orders and tickets are untouched by teams | Jan, addendum A | |
