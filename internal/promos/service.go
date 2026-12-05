@@ -152,12 +152,12 @@ func (s *Service) Lookup(ctx context.Context, q db.Q, orgID, eventID, code strin
 // Claim is the promo step of order create, inside tx, AFTER the ticket type locks (the
 // promo row is always locked after them): it locks p's row and returns it with its exact
 // redemptions, checked in D24's order: the code again (a PATCH may have closed it since
-// Lookup: 400 invalid_promo_code), then 409 promo_code_exhausted when its redemptions have
-// reached max_redemptions, then 409 promo_code_already_used when userID holds a redemption
-// of it (their first order is pending or was paid: the rows of expired and cancelled orders
-// are deleted). The count and the user's row are exact while we hold the lock, because every
-// insert and delete of a redemption happens under it. Record follows once the order row
-// exists, in the same tx.
+// Lookup: 400 invalid_promo_code), then 409 promo_code_already_used when userID holds a
+// redemption of it (their first order is pending or was paid: the rows of expired and
+// cancelled orders are deleted), then 409 promo_code_exhausted when its redemptions have
+// reached max_redemptions. So a user's own redemption outranks the cap. The user's row and
+// the count are exact while we hold the lock, because every insert and delete of a
+// redemption happens under it. Record follows once the order row exists, in the same tx.
 func (s *Service) Claim(ctx context.Context, tx db.Q, p Promo, userID string, ttIDs []string, now time.Time) (Promo, error) {
 	locked, err := s.store.Lock(ctx, tx, p.OrgID, p.ID)
 	if err != nil {
@@ -166,15 +166,15 @@ func (s *Service) Claim(ctx context.Context, tx db.Q, p Promo, userID string, tt
 	if err := locked.CheckUsable(ttIDs, now); err != nil {
 		return Promo{}, err
 	}
-	if err := locked.CheckRoom(); err != nil {
-		return Promo{}, err
-	}
 	used, err := s.store.HasRedeemed(ctx, tx, p.OrgID, p.ID, userID)
 	if err != nil {
 		return Promo{}, err
 	}
 	if used {
 		return Promo{}, ErrAlreadyUsed()
+	}
+	if err := locked.CheckRoom(); err != nil {
+		return Promo{}, err
 	}
 	return locked, nil
 }

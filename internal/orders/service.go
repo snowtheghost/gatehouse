@@ -207,7 +207,7 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 //     when 50 buyers want it: lock the ticket types in ascending id order (the platform
 //     lock), 409 sold_out unless every line fits in remaining (all or nothing);
 //  7. with a promo code, its row lock (after the ticket types, always), the code checked
-//     again, 409 promo_code_exhausted, then 409 promo_code_already_used (promos.Claim, D24);
+//     again, 409 promo_code_already_used, then 409 promo_code_exhausted (promos.Claim, D24);
 //  8. price every ticket (Addendum B): discounts holds the per-ticket promo discount by
 //     ticket type id, empty without a code (filled from the claimed code, eligible ticket
 //     types only, never the fee); NewOrder prices each line through PriceTicket and the

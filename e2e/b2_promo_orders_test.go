@@ -82,8 +82,8 @@ func TestOrderPromoCaseAndNull(t *testing.T) {
 }
 
 // D24: bad shape 400 validation_error, then 400 invalid_promo_code, then the 409s the base
-// spec has (sales_closed, sold_out), then 409 promo_code_exhausted, then 409
-// promo_code_already_used.
+// spec has (sales_closed, sold_out), then 409 promo_code_already_used, then 409
+// promo_code_exhausted.
 func TestOrderPromoErrorOrder(t *testing.T) {
 	base := baseURL(t)
 	w := ordNewWorld(t, base, map[string]any{"quantity": 2})
@@ -115,13 +115,36 @@ func TestOrderPromoErrorOrder(t *testing.T) {
 	r, _ = prOrder(w, c, w.ttID, 1, "NO-SUCH-CODE")
 	expectErr(t, r, 400, "invalid_promo_code")
 
-	// exhausted and already used by this user: exhausted first (D24)
+	// exhausted and already used by this user: already used first (D24)
 	w2 := ordNewWorld(t, base, map[string]any{"quantity": 10})
 	one2 := prMust(t, w2, map[string]any{"max_redemptions": 1})
 	prOrderOK(t, w2, a, one2["code"])
 	r, _ = prOrder(w2, a, w2.ttID, 1, one2["code"])
-	expectErr(t, r, 409, "promo_code_exhausted")
+	expectErr(t, r, 409, "promo_code_already_used")
 	if n := ordRemaining(t, base, w2.eventID, w2.ttID); n != 9 {
+		t.Fatalf("remaining %d: a refused order held units", n)
+	}
+}
+
+// D24 (changed 2:24): a user's own redemption outranks the cap. On a code at
+// max_redemptions 1 that user A has used, A again gets 409 promo_code_already_used and
+// user B gets 409 promo_code_exhausted.
+func TestOrderPromoAlreadyUsedBeforeExhausted(t *testing.T) {
+	base := baseURL(t)
+	w := ordNewWorld(t, base, map[string]any{"quantity": 10})
+	p := prMust(t, w, map[string]any{"max_redemptions": 1})
+	_, _, a := newUser(t, base)
+	_, _, b := newUser(t, base)
+
+	prOrderOK(t, w, a, p["code"])
+	r, _ := prOrder(w, a, w.ttID, 1, p["code"])
+	expectErr(t, r, 409, "promo_code_already_used")
+	r, _ = prOrder(w, b, w.ttID, 1, p["code"])
+	expectErr(t, r, 409, "promo_code_exhausted")
+	if n := prRedemptions(t, w, p["id"].(string)); n != 1 {
+		t.Fatalf("redemptions %d, want 1", n)
+	}
+	if n := ordRemaining(t, base, w.eventID, w.ttID); n != 9 {
 		t.Fatalf("remaining %d: a refused order held units", n)
 	}
 }
@@ -397,8 +420,10 @@ func TestOrderPromoRefundKeeps(t *testing.T) {
 	if n := prRedemptions(t, w, id); n != 1 {
 		t.Fatalf("redemptions %d after refunds, want 1", n)
 	}
+	r, _ = prOrder(w, b, w.ttID, 1, p["code"])
+	expectErr(t, r, 409, "promo_code_exhausted") // the refunded order still counts
 	r, _ = prOrder(w, a, w.ttID, 1, p["code"])
-	expectErr(t, r, 409, "promo_code_exhausted")
+	expectErr(t, r, 409, "promo_code_already_used") // and is still a's (D24: before exhausted)
 	if r := prPatch(t, w, w.owner, id, map[string]any{"max_redemptions": nil}); r.Status != 200 {
 		t.Fatalf("patch: %d %s", r.Status, r.Body)
 	}
