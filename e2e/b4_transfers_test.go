@@ -108,7 +108,7 @@ func TestTransferMovesTheTicket(t *testing.T) {
 	if got["holder_email"] != sent || got["transfer_count"] != float64(1) || got["status"] != "valid" {
 		t.Fatalf("transferred ticket: %v", got)
 	}
-	for _, k := range []string{"id", "order_id", "event_id", "ticket_type_id", "price_cents"} {
+	for _, k := range []string{"id", "order_id", "event_id", "ticket_type_id", "price_paid_cents", "fee_cents", "tax_cents", "refunded_cents"} {
 		if got[k] != before[k] {
 			t.Fatalf("%s changed: %v -> %v", k, before[k], got[k])
 		}
