@@ -146,6 +146,7 @@ type TicketType struct {
 	ID        string
 	Name      string
 	Remaining int
+	Seated    bool
 }
 
 // Comp is a complimentary ticket to issue: price 0, no order, status valid.
@@ -156,7 +157,8 @@ type Comp struct {
 }
 
 // PlanImport matches each row to the ticket type of the event with exactly that name. A row
-// naming no ticket type (or a name two ticket types share) is a RowError. If the matched
+// naming no ticket type (or a name two ticket types share), or a seated one (Addendum B: "rows
+// for a seated ticket type are invalid and reported in errors"), is a RowError. If the matched
 // rows need more tickets than a ticket type has remaining, the whole import is 409 sold_out.
 // It returns the tickets to issue and how many each ticket type needs.
 func PlanImport(rows []ImportRow, types []TicketType) ([]Comp, map[string]int, []RowError, error) {
@@ -178,6 +180,10 @@ func PlanImport(rows []ImportRow, types []TicketType) ([]Comp, map[string]int, [
 			errs = append(errs, RowError{r.Row, reason})
 			continue
 		}
+		if match[0].Seated {
+			errs = append(errs, RowError{r.Row, "ticket_type is a seated ticket type: its seats are sold by orders only"})
+			continue
+		}
 		need[match[0].ID]++
 		comps = append(comps, Comp{TicketTypeID: match[0].ID, Email: r.Email, Name: r.Name})
 	}
@@ -197,14 +203,16 @@ func SortErrors(errs []RowError) []RowError {
 }
 
 // ExportHeader is the export's header row (spec order).
-var ExportHeader = []string{"ticket_id", "email", "name", "ticket_type", "status", "checked_in_at"}
+// Addendum B: "The export gains a seat column after ticket_type."
+var ExportHeader = []string{"ticket_id", "email", "name", "ticket_type", "seat", "status", "checked_in_at"}
 
-// Attendee is one ticket of the event, as exported.
+// Attendee is one ticket of the event, as exported. Seat is nil for unseated ticket types.
 type Attendee struct {
 	TicketID    string
 	Email       string
 	Name        string
 	TicketType  string
+	Seat        *string
 	Status      string
 	CheckedInAt *time.Time
 }
@@ -215,7 +223,11 @@ func (a Attendee) Record() []string {
 	if a.CheckedInAt != nil {
 		at = clock.Format(*a.CheckedInAt)
 	}
-	rec := []string{a.TicketID, a.Email, a.Name, a.TicketType, a.Status, at}
+	seat := ""
+	if a.Seat != nil {
+		seat = *a.Seat
+	}
+	rec := []string{a.TicketID, a.Email, a.Name, a.TicketType, seat, a.Status, at}
 	for i := range rec {
 		rec[i] = Defuse(rec[i])
 	}

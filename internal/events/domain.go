@@ -47,6 +47,10 @@ type Event struct {
 //   - Sold: units in issued, non-void tickets (paid orders and CSV comps).
 //   - Remaining = Quantity - Sold - Held; the DB rejects Sold + Held > Quantity.
 //   - Inventory only comes back through waitlist.Service.Release.
+//
+// A seated ticket type (Addendum B) sells named seats: Quantity is the number of seats, and
+// Sold and Held are exactly its sold and held seats, because seats change only under the
+// same row lock (see seats.go).
 type TicketType struct {
 	Seq         int64       `json:"-"`
 	ID          string      `json:"id"`
@@ -60,6 +64,8 @@ type TicketType struct {
 	SalesStart  *clock.Time `json:"sales_start"`
 	SalesEnd    *clock.Time `json:"sales_end"`
 	Remaining   int         `json:"remaining"`
+	Seated      bool        `json:"seated"`
+	Seats       []string    `json:"-"` // the labels to create with a new seated type; never listed (D30)
 	Sold        int         `json:"-"`
 	Held        int         `json:"-"`
 	TaxRateBps  int         `json:"-"` // its event's tax_rate_bps, read with it, for pricing a waitlist promotion
@@ -99,13 +105,14 @@ type EventFields struct {
 
 // TicketTypeFields are the client-settable ticket type fields.
 type TicketTypeFields struct {
-	Name        Opt[string] `json:"name"`
-	PriceCents  Opt[int64]  `json:"price_cents"`
-	FeeCents    Opt[int64]  `json:"fee_cents"`
-	Quantity    Opt[int]    `json:"quantity"`
-	MaxPerOrder Opt[int]    `json:"max_per_order"`
-	SalesStart  Opt[string] `json:"sales_start"`
-	SalesEnd    Opt[string] `json:"sales_end"`
+	Name        Opt[string]   `json:"name"`
+	PriceCents  Opt[int64]    `json:"price_cents"`
+	FeeCents    Opt[int64]    `json:"fee_cents"`
+	Quantity    Opt[int]      `json:"quantity"`
+	MaxPerOrder Opt[int]      `json:"max_per_order"`
+	SalesStart  Opt[string]   `json:"sales_start"`
+	SalesEnd    Opt[string]   `json:"sales_end"`
+	Seats       Opt[[]string] `json:"seats"` // create only: a seated type (Addendum B)
 }
 
 // Limits.
@@ -315,9 +322,11 @@ func sameWall(t, wall time.Time) bool {
 	return y == wy && mo == wmo && d == wd && h == wh && mi == wmi && s == ws
 }
 
-// NewTicketType builds a ticket type from a create body: name, price_cents and quantity
-// are required; max_per_order defaults to 10; fee_cents defaults to 0 (null is 400); the
-// sales bounds are optional.
+// NewTicketType builds a ticket type from a create body: name and price_cents are required,
+// and exactly one of quantity or seats (Addendum B: "Sending both seats and quantity, or
+// neither, returns 400"; null counts as not sent). A seated type's quantity is its number of
+// seats. max_per_order defaults to 10; fee_cents defaults to 0 (null is 400); the sales
+// bounds are optional.
 func NewTicketType(id, eventID string, f TicketTypeFields) (TicketType, error) {
 	if err := required(f.Name, "name"); err != nil {
 		return TicketType{}, err
@@ -325,18 +334,43 @@ func NewTicketType(id, eventID string, f TicketTypeFields) (TicketType, error) {
 	if err := required(f.PriceCents, "price_cents"); err != nil {
 		return TicketType{}, err
 	}
-	if err := required(f.Quantity, "quantity"); err != nil {
-		return TicketType{}, err
+	seats := f.Seats.Value
+	f.Seats = Opt[[]string]{} // Apply refuses seats: they are set here, once
+	switch {
+	case seats != nil && f.Quantity.Value != nil:
+		return TicketType{}, apperr.Invalid("send either quantity or seats, not both")
+	case seats != nil:
+		if err := CheckSeatLabels(*seats); err != nil {
+			return TicketType{}, err
+		}
+		n := len(*seats)
+		f.Quantity = Opt[int]{Set: true, Value: &n}
+	default:
+		if err := required(f.Quantity, "quantity (or seats)"); err != nil {
+			return TicketType{}, err
+		}
 	}
 	if f.MaxPerOrder.Value == nil {
 		f.MaxPerOrder = Opt[int]{}
 	}
-	return TicketType{ID: id, EventID: eventID, MaxPerOrder: defPerOrder}.Apply(f)
+	t, err := TicketType{ID: id, EventID: eventID, MaxPerOrder: defPerOrder}.Apply(f)
+	if err == nil && seats != nil {
+		t.Seated, t.Seats = true, *seats
+	}
+	return t, err
 }
 
 // Apply returns t with the sent fields changed and validated. A null sales bound clears
-// it. It does not check sold and held: call CheckQuantity under the row lock.
+// it. It does not check sold and held: call CheckQuantity under the row lock. Seats never
+// change after create, and a seated type's quantity is its seats: PATCH with seats (any
+// type) or quantity (a seated type) is 400.
 func (t TicketType) Apply(f TicketTypeFields) (TicketType, error) {
+	if f.Seats.Set {
+		return t, apperr.Invalid("seats can't be changed after the ticket type is created")
+	}
+	if t.Seated && f.Quantity.Set {
+		return t, apperr.Invalid("the quantity of a seated ticket type is its number of seats and can't be changed")
+	}
 	if err := take(&t.Name, f.Name, "name"); err != nil {
 		return t, err
 	}

@@ -26,6 +26,7 @@ var statusByCode = map[string]int{
 	apperr.NotSoldOut: 409, apperr.AlreadyOnWaitlist: 409, apperr.AlreadyCheckedIn: 409, apperr.TicketVoid: 409,
 	apperr.TeamNotEmpty:   409,
 	apperr.TransferClosed: 409, apperr.TransferLimitReached: 409, // Addendum B, transfers
+	apperr.SeatUnavailable: 409, // Addendum B, seats
 	apperr.PayloadTooLarge: 413,
 	apperr.RateLimited:     429,
 

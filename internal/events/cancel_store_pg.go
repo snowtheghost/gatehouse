@@ -65,6 +65,15 @@ func (CancelPG) CancelPendingOrders(ctx context.Context, q db.Q, orgID, eventID 
 		GROUP BY i.ticket_type_id`, orgID, eventID))
 }
 
+// FreeSeats runs once every order of the cancelled event is refunded or cancelled: no order
+// of it holds a seat any more, so every seat is available again (as its counters say).
+func (CancelPG) FreeSeats(ctx context.Context, q db.Q, orgID, eventID string) error {
+	_, err := q.Exec(ctx, `UPDATE seats s SET status = 'available', order_id = NULL
+		FROM ticket_types t JOIN events e ON e.id = t.event_id
+		WHERE s.ticket_type_id = t.id AND t.event_id = $2 AND e.org_id = $1 AND s.status <> 'available'`, orgID, eventID)
+	return err
+}
+
 func (CancelPG) ClearWaitlist(ctx context.Context, q db.Q, orgID, eventID string) error {
 	_, err := q.Exec(ctx, `DELETE FROM waitlist w USING ticket_types t JOIN events e ON e.id = t.event_id
 		WHERE w.ticket_type_id = t.id AND t.event_id = $2 AND e.org_id = $1`, orgID, eventID)

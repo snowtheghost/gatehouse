@@ -29,12 +29,12 @@ func scanOrder(row pgx.Row, extra ...any) (Order, error) {
 }
 
 const ticketCols = `t.seq, t.id, t.order_id, t.event_id, t.ticket_type_id, t.holder_email, t.holder_name, t.code,
-	t.status, t.price_cents, t.fee_cents, t.tax_cents, t.refunded_cents, t.checked_in_at, t.transfer_count, t.created_at`
+	t.status, t.price_cents, t.fee_cents, t.tax_cents, t.refunded_cents, t.checked_in_at, t.transfer_count, t.created_at, t.seat`
 
 func scanTicket(row pgx.Row) (Ticket, error) {
 	var t Ticket
 	err := row.Scan(&t.Seq, &t.ID, &t.OrderID, &t.EventID, &t.TicketTypeID, &t.HolderEmail, &t.HolderName, &t.Code,
-		&t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents, &t.RefundedCents, &t.CheckedInAt, &t.TransferCount, &t.CreatedAt)
+		&t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents, &t.RefundedCents, &t.CheckedInAt, &t.TransferCount, &t.CreatedAt, &t.Seat)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}
@@ -96,14 +96,19 @@ func (PG) InsertItem(ctx context.Context, q db.Q, orderID string, it Item) error
 }
 
 // IssueTickets copies the line's captured prices onto each ticket (Addendum B: priced when
-// the order was created, never changed afterwards).
-func (PG) IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids []string) ([]Ticket, error) {
+// the order was created, never changed afterwards), with seats[i] as ticket i's seat. unnest
+// with several arrays pads a shorter one with NULLs (Postgres docs), so an unseated line
+// passes no seats and every seat is NULL.
+func (PG) IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids, seats []string) ([]Ticket, error) {
+	if seats == nil {
+		seats = []string{}
+	}
 	rows, err := q.Query(ctx, `INSERT INTO tickets AS t (id, code, org_id, event_id, ticket_type_id, order_id,
-			holder_email, holder_name, price_cents, fee_cents, tax_cents)
-		SELECT x.id, x.code, $1, $2, $3, $4, u.email, u.name, $6, $9, $10
-		FROM unnest($7::text[], $8::text[]) AS x(id, code) JOIN users u ON u.id = $5
+			holder_email, holder_name, price_cents, fee_cents, tax_cents, seat)
+		SELECT x.id, x.code, $1, $2, $3, $4, u.email, u.name, $6, $9, $10, x.seat
+		FROM unnest($7::text[], $8::text[], $11::text[]) AS x(id, code, seat) JOIN users u ON u.id = $5
 		RETURNING `+ticketCols, o.OrgID, o.EventID, it.TicketTypeID, o.ID, o.UserID, it.UnitPricePaidCents, ids, codes,
-		it.UnitFeeCents, it.UnitTaxCents)
+		it.UnitFeeCents, it.UnitTaxCents, seats)
 	if err != nil {
 		return nil, err
 	}

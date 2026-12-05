@@ -42,7 +42,7 @@ func collectRefundTickets(rows pgx.Rows, err error) ([]RefundTicket, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (RefundTicket, error) {
 		var t RefundTicket
-		return t, r.Scan(&t.ID, &t.TicketTypeID, &t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents)
+		return t, r.Scan(&t.ID, &t.TicketTypeID, &t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents, &t.Seat)
 	})
 }
 
@@ -50,13 +50,13 @@ func collectRefundTickets(rows pgx.Rows, err error) ([]RefundTicket, error) {
 // refunds naming the same tickets never deadlock; a check-in or a second refund of a ticket
 // waits for this transaction and then sees the ticket void.
 func (RefundPG) LockTickets(ctx context.Context, q db.Q, orgID, orderID string, ticketIDs []string) ([]RefundTicket, error) {
-	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents, fee_cents, tax_cents FROM tickets
+	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents, fee_cents, tax_cents, seat FROM tickets
 		WHERE id = ANY($1) AND order_id = $2 AND org_id = $3 ORDER BY id COLLATE "C" FOR NO KEY UPDATE`,
 		ticketIDs, orderID, orgID))
 }
 
 func (RefundPG) LockUnvoidedTickets(ctx context.Context, q db.Q, orgID, orderID string) ([]RefundTicket, error) {
-	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents, fee_cents, tax_cents FROM tickets
+	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents, fee_cents, tax_cents, seat FROM tickets
 		WHERE order_id = $1 AND org_id = $2 AND status <> 'void' ORDER BY id COLLATE "C" FOR NO KEY UPDATE`,
 		orderID, orgID))
 }

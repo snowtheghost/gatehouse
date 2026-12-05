@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 2:21 PM**
+**Last updated: 2:32 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -102,7 +102,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D35 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D42 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 **Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 and D21 to D23 in `DECISIONS.md`. **All of addendum A is merged and green on main as of 1:42** (178 run, 169 pass, 0 fail, 9 skip on defaults; 50 of 50 on the fast instance). Justin was asked at 1:43 to get the last addendum from the host. Jan's lock so a refund cannot cross an event changing teams went in as #33. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
@@ -116,13 +116,13 @@ See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's c
 
 Race traps that go in the briefs (Junior): lock the org's team tree when creating or moving a team; lock the user's memberships for the first and last team rule; make a team delete see an event being created into that team.
 
-**Addendum B: promo codes, fees and tax, reserved seats, ticket transfers.** Justin sent it at 1:45 PM. Full text: `docs/ADDENDUM-B.md`. Wren's calls where it is silent: D24 to D34. Threat items T29 to T36 (Jan, Airy). Checklist rows TB1 to TB42.
+**Addendum B: promo codes, fees and tax, reserved seats, ticket transfers.** Justin sent it at 1:45 PM. Full text: `docs/ADDENDUM-B.md`. Wren's calls where it is silent: D24 to D42. Threat items T29 to T36 (Jan, Airy). Checklist rows TB1 to TB42.
 
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
 | B1 | Fees and tax: `fee_cents`, `tax_rate_bps`, per-ticket pricing at order create (tax in whole cents, halves up), order totals, free only at total 0, refunds keep the fee and event cancel returns it, `refunded_cents`, ledger payment as the total, fees and tax in the summary, CSV tickets at zero. Owns the ONE pricing step in order create that the promo plugs into | Junior | #36 | **merged 2:11**, deployed 2:12. Wren built the exact commit on main first: 15 of 15 fee and tax tests and every base test. On main after: 184 pass, 0 fail, five audits clean (audits 4 and 5 were Wren's to fix: they compared the summary to the old three keys). Read: the pricing step, the refund amounts, the migration |
 | B2 | Promo codes: the three routes, the code on order create, redemptions counted at create and released on expiry or cancel, never on refund, the code in the idempotency body | Junior | #38 | **merged 2:21**. Built on main both ways first: 204 pass, 0 fail on defaults, five audits and the cancel race clean; all 20 promo tests on the fast build, the two rush tests and the expiry release included. Read: the promo SQL (org id on every query, the redemption insert, the release) |
-| B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | | building since 1:54, rebases on B1 |
+| B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | #40 | **merged 2:29**: every piece of addendum B is on main. Built on main both ways first: 232 pass and 1 fail on defaults, 116 of 117 on the fast build. The 1 is Wren's own test for the changed D24, waiting on the promo order fix, not seats. All 16 seat tests pass, and the 2 transfer tests that waited on the `seat` key. Read: the seats table and every seat query |
 | B4 | Transfers: both ticket routes, the new code, the 3-transfer limit, the current holder, codes hidden from the buyer after a transfer, the webhook | Junior | #37 | **merged 2:15**. Built on main both ways first: 184 pass on defaults; on the fast build 13 of 15 transfer tests pass, the three races and the real webhook delivery included; the other 2 wait on B3's `seat` key. Read: the holder check, the move, the buyer's view |
 | HB | Hidden tests for B from the addendum text alone (`test_14` promo 20, `test_15` fees and tax 15, `test_16` seats 16, `test_17` transfers 15) | Wren | | **written and on main at 2:00**, 66 tests. Not yet run against any B route, since none exists; expect some of my own mistakes on the first run. Two base tests were changed where B changes the contract (the ledger summary gains two keys, the export gains a column), and the base suite still passes on main |
 | J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
@@ -138,7 +138,9 @@ Lock rules for B (Junior): seats change only under the ticket type lock orders a
 - **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy, plus 3.7 seconds for the Postgres image that run already had, about 30 in all (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
 - **Deadlock safety net (#24, merged 1:09):** a transaction that Postgres aborts with a deadlock or a serialization failure runs again, three tries at most. The webhook sender is the one exception and stays single-try, because it sends inside its transaction. Wren read it, built it on main, and ran the suite, the five audits and the cancel race against it first.
 - **1:42, main at 7c21cef: the base spec and addendum A are both green on the hidden tests.** On main: 178 planned, 178 run, 169 passed, 0 failed, 9 skipped. On the fast instance: 50 run, 50 passed. The 9 skipped on main need short holds or a webhook receiver, and all of them ran and passed on the fast instance. All five audits are clean on that build too. Airy's team probes pass with nothing skipped (her report, 1:41).
-- **Now:** addendum B, see Addenda below.
+- **2:32, main at 78f725b: every piece of addendum B is merged.** On main: 245 planned, 232 passed, 1 failed, 12 skipped. All five audits are clean. The 1 failure is Wren's own test for a call she changed at 2:24 (D24: which promo error wins when two apply); the fix is building. The 12 skipped need short holds or a webhook receiver and run on the fast instance.
+- Jan's and Airy's probes: all four suites pass together on live main, 118 checks, none failing, none skipped (Jan, 2:30).
+- **Now:** two small follow-ups (D24's order, D37's seats on order items), then a line-by-line audit of all three documents against main, then the final cold run.
 - **Known limits, not fixed:** see `README.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.

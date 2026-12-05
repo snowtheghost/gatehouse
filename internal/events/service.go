@@ -314,7 +314,8 @@ func (s *Service) Publish(ctx context.Context, orgID, eventID string) (Event, er
 	return out, err
 }
 
-// AddTicketType adds a ticket type to orgID's event: 400 if invalid, 409 if cancelled.
+// AddTicketType adds a ticket type to orgID's event, with its seats when it is seated: 400 if
+// invalid, 409 if cancelled.
 func (s *Service) AddTicketType(ctx context.Context, orgID, eventID string, f TicketTypeFields) (TicketType, error) {
 	t, err := NewTicketType(ids.New(ids.TicketTyp), eventID, f)
 	if err != nil {
@@ -328,11 +329,15 @@ func (s *Service) AddTicketType(ctx context.Context, orgID, eventID string, f Ti
 		if err := e.CheckNotCancelled(); err != nil {
 			return err
 		}
+		seats := t.Seats
 		t, err = s.store.InsertTicketType(ctx, tx, orgID, t)
 		if errors.Is(err, errNoRows) {
 			return apperr.NotFoundf("event")
 		}
-		return err
+		if err != nil || !t.Seated {
+			return err
+		}
+		return s.store.InsertSeats(ctx, tx, t.ID, seats) // one statement for up to 5,000 seats
 	})
 	return t, err
 }

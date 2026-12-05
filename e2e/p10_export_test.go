@@ -48,7 +48,7 @@ UPDATE tickets SET status = 'void', voided_at = now() WHERE event_id = :'ev' AND
 	if err != nil {
 		t.Fatalf("export is not CSV: %v\n%s", err, r.Body)
 	}
-	if fmt.Sprint(recs[0]) != "[ticket_id email name ticket_type status checked_in_at]" {
+	if fmt.Sprint(recs[0]) != "[ticket_id email name ticket_type seat status checked_in_at]" { // Addendum B: seat after ticket_type
 		t.Fatalf("header %q", recs[0])
 	}
 	ids := p10SQL(t, `SELECT string_agg(id, ',' ORDER BY seq) FROM tickets WHERE event_id = :'ev';`, "ev", w.eventID)
@@ -69,14 +69,14 @@ UPDATE tickets SET status = 'void', voided_at = now() WHERE event_id = :'ev' AND
 		byEmail[strings.TrimPrefix(rec[1], "'")] = rec
 	}
 	want := map[string]string{
-		"ann@example.com":   `'=HYPERLINK("http://evil","x")|General|valid|`,
-		"=cmd@example.com":  `'+cmd|' /C calc'!A0|General|valid|`,
-		"q@example.com":     `'@SUM(1)|'@VIP|valid|`,
-		"m@example.com":     `'-2+3|General|void|`,
-		"gil@example.com":   `Gil "G", Jr.|General|valid|`,
-		"plain@example.com": `Plain Name|General|checked_in|2030-01-01T10:05:06.789Z`,
-		"tab@example.com":   "'\tTab|General|valid|",
-		"cr@example.com":    "'\rCR|General|valid|",
+		"ann@example.com":   `'=HYPERLINK("http://evil","x")|General||valid|`,
+		"=cmd@example.com":  `'+cmd|' /C calc'!A0|General||valid|`,
+		"q@example.com":     `'@SUM(1)|'@VIP||valid|`,
+		"m@example.com":     `'-2+3|General||void|`,
+		"gil@example.com":   `Gil "G", Jr.|General||valid|`,
+		"plain@example.com": `Plain Name|General||checked_in|2030-01-01T10:05:06.789Z`,
+		"tab@example.com":   "'\tTab|General||valid|",
+		"cr@example.com":    "'\rCR|General||valid|",
 	}
 	for email, row := range want {
 		rec, ok := byEmail[email]
@@ -116,7 +116,7 @@ func TestP10ExportAccess(t *testing.T) {
 
 	staff := p10Member(t, w, "staff")
 	r := p10Do(t, "GET", w.exportURL(), staff, "", nil)
-	if r.Status != 200 || string(r.Body) != "ticket_id,email,name,ticket_type,status,checked_in_at\n" {
+	if r.Status != 200 || string(r.Body) != "ticket_id,email,name,ticket_type,seat,status,checked_in_at\n" {
 		t.Fatalf("staff export of an empty event: %d %q", r.Status, r.Body)
 	}
 }

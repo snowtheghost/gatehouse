@@ -30,12 +30,12 @@ func scanEvent(row pgx.Row) (Event, error) {
 }
 
 const ttCols = `t.seq, t.id, t.event_id, e.org_id, t.name, t.price_cents, t.fee_cents, t.quantity, t.max_per_order,
-	t.sales_start, t.sales_end, t.sold, t.held, e.tax_rate_bps, t.created_at`
+	t.sales_start, t.sales_end, t.sold, t.held, e.tax_rate_bps, t.created_at, t.seated`
 
 func scanTT(row pgx.Row) (TicketType, error) {
 	var t TicketType
 	err := row.Scan(&t.Seq, &t.ID, &t.EventID, &t.OrgID, &t.Name, &t.PriceCents, &t.FeeCents, &t.Quantity, &t.MaxPerOrder,
-		&t.SalesStart, &t.SalesEnd, &t.Sold, &t.Held, &t.TaxRateBps, &t.CreatedAt)
+		&t.SalesStart, &t.SalesEnd, &t.Sold, &t.Held, &t.TaxRateBps, &t.CreatedAt, &t.Seated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}
@@ -191,10 +191,10 @@ func (PG) TicketTypesOf(ctx context.Context, q db.Q, eventIDs []string) ([]Ticke
 // InsertTicketType inserts t under its event only if that event belongs to orgID.
 func (PG) InsertTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) {
 	err := q.QueryRow(ctx, `INSERT INTO ticket_types
-		(id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, fee_cents)
-		SELECT $1, e.id, $4, $5, $6, $7, $8, $9, $10 FROM events e WHERE e.id = $2 AND e.org_id = $3
+		(id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, fee_cents, seated)
+		SELECT $1, e.id, $4, $5, $6, $7, $8, $9, $10, $11 FROM events e WHERE e.id = $2 AND e.org_id = $3
 		RETURNING seq, created_at`,
-		t.ID, t.EventID, orgID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd, t.FeeCents).Scan(&t.Seq, &t.CreatedAt)
+		t.ID, t.EventID, orgID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd, t.FeeCents, t.Seated).Scan(&t.Seq, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}

@@ -20,6 +20,8 @@ type CancelStore interface {
 	// CancelPendingOrders moves every pending order of the event to cancelled and returns
 	// the units they held per ticket type.
 	CancelPendingOrders(ctx context.Context, q db.Q, orgID, eventID string) (map[string]int, error)
+	// FreeSeats makes every seat of the event's ticket types available (Addendum B).
+	FreeSeats(ctx context.Context, q db.Q, orgID, eventID string) error
 	// ClearWaitlist removes every waitlist entry of the event's ticket types.
 	ClearWaitlist(ctx context.Context, q db.Q, orgID, eventID string) error
 }

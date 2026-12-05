@@ -63,7 +63,7 @@ func (s *Service) Import(ctx context.Context, orgID, eventID string, file []byte
 		}
 		types := make([]TicketType, len(locked))
 		for i, t := range locked {
-			types[i] = TicketType{ID: t.ID, Name: t.Name, Remaining: t.Remaining}
+			types[i] = TicketType{ID: t.ID, Name: t.Name, Remaining: t.Remaining, Seated: t.Seated}
 		}
 		comps, need, planErrs, err := PlanImport(rows, types)
 		if err != nil {

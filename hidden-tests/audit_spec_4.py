@@ -161,7 +161,7 @@ print("## CSV export shows every ticket in every status")
 x = call("GET", "/api/orgs/%s/events/%s/attendees.csv" % (w["org"]["id"], w["event"]["id"]), w["otok"])
 recs = list(csv.reader(io.StringIO(x.raw.decode("utf-8")))) if x.status == 200 else []
 by = {rec[0]: rec for rec in recs[1:]}
-check("export has valid, void and checked_in tickets, with checked_in_at only on the checked-in one", x.status == 200 and len(recs) == 7 and by.get(ids[0], [""] * 6)[4] == "void" and by.get(ids[1], [""] * 6)[4] == "checked_in" and bool(Z.match(by.get(ids[1], [""] * 6)[5])) and by.get(ids[0], [""] * 6)[5] == "" and sorted(rec[4] for rec in recs[1:]) == ["checked_in", "valid", "void", "void", "void", "void"], [rec[4:] for rec in recs[1:]])
+check("export has valid, void and checked_in tickets, with checked_in_at only on the checked-in one", x.status == 200 and len(recs) == 7 and recs[0][5:] == ["status", "checked_in_at"] and by.get(ids[0], [""] * 7)[5] == "void" and by.get(ids[1], [""] * 7)[5] == "checked_in" and bool(Z.match(by.get(ids[1], [""] * 7)[6])) and by.get(ids[0], [""] * 7)[6] == "" and sorted(rec[5] for rec in recs[1:]) == ["checked_in", "valid", "void", "void", "void", "void"], [rec[4:] for rec in recs[1:]])
 
 print("## Every error response seen above, against the spec's status and code tables")
 check("all non-2xx bodies are {error:{code,message}} with a code from the spec's table for that status", not bad_shapes, bad_shapes[:8])

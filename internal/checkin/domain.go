@@ -26,6 +26,7 @@ type Ticket struct {
 	FeeCents       int64       `json:"fee_cents"`
 	TaxCents       int64       `json:"tax_cents"`
 	RefundedCents  int64       `json:"refunded_cents"` // 0 until it is void (D27)
+	Seat           *string     `json:"seat"`           // null for unseated ticket types (Addendum B)
 	CheckedInAt    *clock.Time `json:"checked_in_at"`
 	TransferCount  int         `json:"transfer_count"` // Addendum B: times it changed hands, 0 to 3
 	CreatedAt      clock.Time  `json:"created_at"`
