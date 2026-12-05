@@ -55,17 +55,22 @@ func CheckRefundable(orderStatus string) error {
 	return nil
 }
 
-// CheckTickets runs on the requested ids (canonical) and the tickets of the order found
-// among them, LOCKED: 400 unless at least one id is given and every one is a ticket of this
-// order, then 409 already_refunded for a void ticket and 409 ticket_checked_in for a
-// checked-in one. Any failure refunds nothing.
-func CheckTickets(requested []string, found []RefundTicket) error {
+// CheckTicketsOfOrder runs on the requested ids (canonical) and the tickets of the order
+// found among them: 400 unless at least one id is given and every one is a ticket of this
+// order. Any failure refunds nothing.
+func CheckTicketsOfOrder(requested []string, found []RefundTicket) error {
 	if len(requested) == 0 {
 		return apperr.Invalid("ticket_ids must name at least one ticket")
 	}
 	if len(found) != len(requested) {
 		return apperr.Invalid("every ticket in ticket_ids must be a ticket of this order")
 	}
+	return nil
+}
+
+// CheckTicketStates runs on the tickets of the order found, LOCKED: 409 already_refunded for
+// a void ticket, 409 ticket_checked_in for a checked-in one. Any failure refunds nothing.
+func CheckTicketStates(found []RefundTicket) error {
 	for _, t := range found {
 		switch t.Status {
 		case orders.TicketVoid:

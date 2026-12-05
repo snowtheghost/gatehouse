@@ -45,11 +45,9 @@ func TestCheckRefundable(t *testing.T) {
 	}
 }
 
-func TestCheckTickets(t *testing.T) {
+func TestCheckTicketsOfOrder(t *testing.T) {
 	valid := RefundTicket{ID: "tkt_a", Status: orders.TicketValid}
-	valid2 := RefundTicket{ID: "tkt_b", Status: orders.TicketValid}
 	void := RefundTicket{ID: "tkt_b", Status: orders.TicketVoid}
-	in := RefundTicket{ID: "tkt_b", Status: orders.TicketCheckedIn}
 	cases := []struct {
 		name  string
 		req   []string
@@ -58,12 +56,31 @@ func TestCheckTickets(t *testing.T) {
 	}{
 		{"none requested", nil, nil, apperr.Validation},
 		{"one not of this order", []string{"tkt_a", "tkt_x"}, []RefundTicket{valid}, apperr.Validation},
-		{"already void", []string{"tkt_a", "tkt_b"}, []RefundTicket{valid, void}, apperr.AlreadyRefunded},
-		{"checked in", []string{"tkt_a", "tkt_b"}, []RefundTicket{valid, in}, apperr.TicketCheckedIn},
-		{"all valid", []string{"tkt_a", "tkt_b"}, []RefundTicket{valid, valid2}, ""},
+		{"all of this order, whatever their state", []string{"tkt_a", "tkt_b"}, []RefundTicket{valid, void}, ""},
 	}
 	for _, c := range cases {
-		if got := code(CheckTickets(c.req, c.found)); got != c.want {
+		if got := code(CheckTicketsOfOrder(c.req, c.found)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestCheckTicketStates(t *testing.T) {
+	valid := RefundTicket{ID: "tkt_a", Status: orders.TicketValid}
+	valid2 := RefundTicket{ID: "tkt_b", Status: orders.TicketValid}
+	void := RefundTicket{ID: "tkt_b", Status: orders.TicketVoid}
+	in := RefundTicket{ID: "tkt_b", Status: orders.TicketCheckedIn}
+	cases := []struct {
+		name  string
+		found []RefundTicket
+		want  string
+	}{
+		{"already void", []RefundTicket{valid, void}, apperr.AlreadyRefunded},
+		{"checked in", []RefundTicket{valid, in}, apperr.TicketCheckedIn},
+		{"all valid", []RefundTicket{valid, valid2}, ""},
+	}
+	for _, c := range cases {
+		if got := code(CheckTicketStates(c.found)); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

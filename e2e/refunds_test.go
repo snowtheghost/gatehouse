@@ -162,6 +162,47 @@ func TestRefundIdempotent(t *testing.T) {
 	}
 }
 
+// "When a request has several problems, return the first that applies in this order: 401,
+// 404, 403, 400, then 409." "A ticket from another order returns 400." "Refunds are
+// idempotent in the same way as orders": a ticket list that is not this order's is 400 under
+// a key already used, as with a fresh key (and as orders answer); the key's 409 is for a
+// valid request only, and a replay still returns the stored response.
+func TestRefundInvalidTicketsBeforeKeyConflict(t *testing.T) {
+	base := baseURL(t)
+	w := ordNewWorld(t, base, map[string]any{"price_cents": 700, "quantity": 10})
+	_, _, buyer := newUser(t, base)
+	orderID, _, ts := rfBuy(t, w, buyer, 3)
+	_, _, other := rfBuy(t, w, buyer, 1)
+	key := ordKey()
+	a, err := rfRefund(base, w.owner, w.orgID, orderID, key, rfIDs(ts[0]))
+	if err != nil || a.Status != 201 {
+		t.Fatalf("first refund: %v %d %s", err, a.Status, a.Body)
+	}
+	for _, ids := range [][]string{{}, {"tkt_nope"}, rfIDs(ts[1], other[0])} {
+		r, err := rfRefund(base, w.owner, w.orgID, orderID, key, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectErr(t, r, 400, "validation_error")
+	}
+	b, _ := rfRefund(base, w.owner, w.orgID, orderID, key, rfIDs(ts[0]))
+	if b.Status != 201 || !bytes.Equal(a.Body, b.Body) {
+		t.Fatalf("replay: %d %s / %d %s", a.Status, a.Body, b.Status, b.Body)
+	}
+	c, _ := rfRefund(base, w.owner, w.orgID, orderID, key, rfIDs(ts[1]))
+	expectErr(t, c, 409, "idempotency_conflict")
+	// The refund that empties the order replays too, though the order is refunded now (D43).
+	k2 := ordKey()
+	d, _ := rfRefund(base, w.owner, w.orgID, orderID, k2, rfIDs(ts[1], ts[2]))
+	e, _ := rfRefund(base, w.owner, w.orgID, orderID, k2, rfIDs(ts[2], ts[1]))
+	if d.Status != 201 || e.Status != 201 || !bytes.Equal(d.Body, e.Body) {
+		t.Fatalf("replay after the last ticket: %d %s / %d %s", d.Status, d.Body, e.Status, e.Body)
+	}
+	if _, _, s := rfLedger(t, base, w.owner, w.orgID, ""); rfSummary(s) != [3]int64{2800, 2100, 700} {
+		t.Fatalf("summary: %v", s)
+	}
+}
+
 // Permissions: "Issue refunds, view the ledger: Owner only". Staff 403, non-member 404,
 // cross-tenant 404, 401 first.
 func TestRefundAndLedgerPermissions(t *testing.T) {
