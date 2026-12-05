@@ -89,6 +89,7 @@ func main() {
 	clients := flag.Int("clients", 50, "concurrent clients")
 	dur := flag.Duration("duration", 60*time.Second, "how long to run")
 	withLedger := flag.Bool("ledger", false, "also measure GET /api/orgs/{id}/ledger (piece 6)")
+	only := flag.String("only", "", "measure only the routes whose name contains this, e.g. \"POST\"")
 	flag.Parse()
 	d, err := dataset.Read(*data)
 	if err != nil {
@@ -97,6 +98,10 @@ func main() {
 	rs := routes
 	if *withLedger {
 		rs = append(rs, ledger)
+	}
+	rs = slices.DeleteFunc(slices.Clone(rs), func(r route) bool { return !strings.Contains(r.name, *only) })
+	if len(rs) == 0 {
+		log.Fatalf("no route matches -only %q", *only)
 	}
 	b := strings.TrimRight(*base, "/")
 	hc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: *clients}}
