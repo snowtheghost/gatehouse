@@ -20,6 +20,6 @@ http.ErrUseLastResponse), or no response within 5 s. Up to 5 attempts total, wai
 webhook per triggering action, even with several workers and across a restart: claim rows with
 SELECT ... FOR UPDATE SKIP LOCKED, store next_attempt_at, mark done in the same transaction. Ticket codes never sent
 (emit strips them; verify in a test). The secret must be stored to sign; never log it. Deleting a webhook stops
-further deliveries. Tests: run a tiny receiver on nest-02 inside the jr-p12 compose project (a second service only in
+further deliveries. Tests: run a tiny receiver on the Docker host inside the jr-p12 compose project (a second service only in
 a test override file, not in docker-compose.yml) and set WEBHOOK_ALLOWED_HOSTS to its name; check signature, retries
 with WEBHOOK_RETRY_BASE_SECONDS=1, redirect = failure, private address rejected at registration.
