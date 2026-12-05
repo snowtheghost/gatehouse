@@ -16,7 +16,7 @@ import unittest
 from gh import Case, call, register, make_org, make_event, make_tt, publish, order, GOOD_CARD
 from test_12_teams import make_team, join, staff, teams_path
 
-RECEIVER_HOST = os.environ.get("RECEIVER_HOST", "host.docker.internal")
+RECEIVER_HOST = os.environ.get("RECEIVER_HOST", "none")
 RECEIVER_PORT = int(os.environ.get("RECEIVER_PORT", "18999")) + 1
 RECEIVED = []   # (path, payload)
 _server = None

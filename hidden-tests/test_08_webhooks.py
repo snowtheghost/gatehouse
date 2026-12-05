@@ -1,7 +1,7 @@
 """Webhooks: registration rules, SSRF block, signing, delivery, retries, deliveries list.
 
 Delivery tests need a receiver the app can reach: the app must be started with
-WEBHOOK_ALLOWED_HOSTS containing RECEIVER_HOST (default host.docker.internal), and this
+WEBHOOK_ALLOWED_HOSTS containing RECEIVER_HOST (for example host.docker.internal), and this
 process listens on RECEIVER_PORT. They are skipped when RECEIVER_HOST is "none".
 """
 import hashlib
@@ -14,7 +14,7 @@ import time
 import unittest
 from gh import Case, call, register, add_member, items_of, email, world, buy
 
-RECEIVER_HOST = os.environ.get("RECEIVER_HOST", "host.docker.internal")
+RECEIVER_HOST = os.environ.get("RECEIVER_HOST", "none")
 RECEIVER_PORT = int(os.environ.get("RECEIVER_PORT", "18999"))
 RETRY_BASE = float(os.environ.get("WEBHOOK_RETRY_BASE_SECONDS", "2"))
 

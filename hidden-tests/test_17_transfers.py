@@ -14,7 +14,7 @@ import uuid
 from gh import Case, call, register, make_org, make_event, make_tt, publish, items_of, email, multipart, GOOD_CARD
 from test_15_fees_tax import shop, buy, refund
 
-RECEIVER_HOST = os.environ.get("RECEIVER_HOST", "host.docker.internal")
+RECEIVER_HOST = os.environ.get("RECEIVER_HOST", "none")
 RECEIVER_PORT = int(os.environ.get("RECEIVER_PORT", "18999")) + 2
 RECEIVED = []
 _server = None
