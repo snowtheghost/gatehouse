@@ -13,6 +13,8 @@ import (
 // PG is the Postgres Store.
 type PG struct{}
 
+// orderCols and ticketCols are constant column lists concatenated into queries; every value
+// in every query goes through a $n parameter.
 const orderCols = `o.seq, o.id, o.event_id, o.user_id, o.org_id, o.status, o.total_cents, o.expires_at, o.card_last4, o.created_at`
 
 func scanOrder(row pgx.Row, extra ...any) (Order, error) {
