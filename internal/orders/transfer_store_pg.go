@@ -21,7 +21,9 @@ func (PG) TicketHeldBy(ctx context.Context, q db.Q, email, ticketID string) (Tic
 
 // ShareTransferEvent takes the event row FOR SHARE, the first lock of a transfer (the same
 // lock order creates take): an event cancel or PATCH waits for the transfer, or the
-// transfer waits for it and then sees its new status and start.
+// transfer waits for it and then sees its new status and start. No org id to filter by:
+// eventID is never a path value, only the event_id of a ticket TicketHeldBy just found for
+// its holder, and the org id read here then scopes every later query of the transfer.
 func (PG) ShareTransferEvent(ctx context.Context, q db.Q, eventID string) (TransferEvent, error) {
 	var e TransferEvent
 	err := q.QueryRow(ctx, `SELECT org_id, status, starts_at FROM events WHERE id = $1 FOR SHARE`,
