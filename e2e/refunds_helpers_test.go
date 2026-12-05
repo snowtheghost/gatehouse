@@ -44,7 +44,7 @@ func rfTickets(t *testing.T, base, token, orderID string) []rfTicket {
 	for _, x := range ordGet(t, base, "/api/orders/"+orderID, token)["tickets"].([]any) {
 		m := x.(map[string]any)
 		out = append(out, rfTicket{ID: m["id"].(string), Code: m["code"].(string), Status: m["status"].(string),
-			Price: int64(m["price_cents"].(float64))})
+			Price: int64(m["price_paid_cents"].(float64))})
 	}
 	return out
 }

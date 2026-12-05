@@ -103,10 +103,11 @@ func (s *Service) Leave(ctx context.Context, userID, eventID, ttID string) error
 //
 // For each unit, in order:
 //   - If the waitlist has someone (and the event isn't cancelled), the oldest entry is removed
-//     and gets a 1-unit order (orders.CreatePromotedOrder); waitlist.promoted fires with
-//     {"order": ...}. The unit moves to that order instead of going back on sale:
-//     price > 0, order pending: from held: no change;      from sold: sold -1, held +1.
-//     price = 0, order paid:    from held: held -1, sold +1; from sold: no change.
+//     and gets a 1-unit order (orders.CreatePromotedOrder), priced like any order and paid
+//     at once only when its total is 0 (D29); waitlist.promoted fires with {"order": ...}.
+//     The unit moves to that order instead of going back on sale:
+//     order pending (total > 0): from held: no change;      from sold: sold -1, held +1.
+//     order paid (total 0):      from held: held -1, sold +1; from sold: no change.
 //     A free promoted order also fires order.paid with {"order", "tickets"} (like any order
 //     that becomes paid).
 //   - Otherwise the unit goes back on public sale: from held: held -1; from sold: sold -1.
@@ -140,9 +141,9 @@ func (s *Service) Release(ctx context.Context, tx db.Q, tt events.TicketType, un
 			return nil, fmt.Errorf("promote from waitlist: %w", err)
 		}
 		switch {
-		case tt.PriceCents > 0 && from == events.FromSold:
+		case o.Status == orders.Pending && from == events.FromSold:
 			dSold, dHeld = dSold-1, dHeld+1
-		case tt.PriceCents == 0 && from == events.FromHeld:
+		case o.Status == orders.Paid && from == events.FromHeld:
 			dSold, dHeld = dSold+1, dHeld-1
 		}
 		if err := s.webhooks.Emit(ctx, tx, tt.OrgID, tt.EventID, webhooks.WaitlistPromoted, map[string]any{"order": o}); err != nil {

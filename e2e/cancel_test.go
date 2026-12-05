@@ -184,7 +184,7 @@ func TestEventCancelCascadeMixedTickets(t *testing.T) {
 		if tk["status"] != "void" {
 			t.Fatalf("ticket %v is not void after cancel", tk)
 		}
-		voidCents += int64(tk["price_cents"].(float64))
+		voidCents += int64(tk["price_paid_cents"].(float64))
 	}
 	if voidCents != 4500 {
 		t.Fatalf("void tickets are worth %d, want 4500", voidCents)
@@ -396,7 +396,7 @@ func TestEventCancelRacesPaysOrdersAndRefunds(t *testing.T) {
 		if tk["status"] != "void" {
 			t.Fatalf("ticket %v is not void after cancel", tk)
 		}
-		voidCents += int64(tk["price_cents"].(float64))
+		voidCents += int64(tk["price_paid_cents"].(float64))
 	}
 	_, _, summary := rfLedger(t, base, w.owner, w.orgID, "")
 	if s := rfSummary(summary); s != [3]int64{everPaid, voidCents, 0} || everPaid != voidCents {

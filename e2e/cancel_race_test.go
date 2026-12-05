@@ -123,7 +123,7 @@ func TestEventCancelRacesCSVImports(t *testing.T) {
 			if tk["status"] != "void" {
 				t.Fatalf("round %d: ticket %v is not void after cancel", round, tk)
 			}
-			voidCents += int64(tk["price_cents"].(float64))
+			voidCents += int64(tk["price_paid_cents"].(float64))
 		}
 		_, _, summary := rfLedger(t, base, w.owner, w.orgID, "")
 		if s := rfSummary(summary); s != [3]int64{int64(paid+refunds) * 1000, voidCents, 0} {

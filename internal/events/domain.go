@@ -35,7 +35,8 @@ type Event struct {
 	EndsAt        clock.Time `json:"ends_at"`
 	Status        string     `json:"status"`
 	CoverURL      *string    `json:"cover_url"`
-	TeamID        *string    `json:"team_id"` // null when the event belongs to no team (Addendum A)
+	TeamID        *string    `json:"team_id"`      // null when the event belongs to no team (Addendum A)
+	TaxRateBps    int        `json:"tax_rate_bps"` // Addendum B: tax on each ticket, in basis points
 	CreatedAt     clock.Time `json:"created_at"`
 }
 
@@ -53,6 +54,7 @@ type TicketType struct {
 	OrgID       string      `json:"-"` // the event's org, for scoping and emits
 	Name        string      `json:"name"`
 	PriceCents  int64       `json:"price_cents"`
+	FeeCents    int64       `json:"fee_cents"` // Addendum B: service fee per ticket
 	Quantity    int         `json:"quantity"`
 	MaxPerOrder int         `json:"max_per_order"`
 	SalesStart  *clock.Time `json:"sales_start"`
@@ -60,6 +62,7 @@ type TicketType struct {
 	Remaining   int         `json:"remaining"`
 	Sold        int         `json:"-"`
 	Held        int         `json:"-"`
+	TaxRateBps  int         `json:"-"` // its event's tax_rate_bps, read with it, for pricing a waitlist promotion
 	CreatedAt   clock.Time  `json:"created_at"`
 }
 
@@ -91,12 +94,14 @@ type EventFields struct {
 	StartsAtLocal Opt[string] `json:"starts_at_local"`
 	EndsAtLocal   Opt[string] `json:"ends_at_local"`
 	TeamID        Opt[string] `json:"team_id"`
+	TaxRateBps    Opt[int]    `json:"tax_rate_bps"`
 }
 
 // TicketTypeFields are the client-settable ticket type fields.
 type TicketTypeFields struct {
 	Name        Opt[string] `json:"name"`
 	PriceCents  Opt[int64]  `json:"price_cents"`
+	FeeCents    Opt[int64]  `json:"fee_cents"`
 	Quantity    Opt[int]    `json:"quantity"`
 	MaxPerOrder Opt[int]    `json:"max_per_order"`
 	SalesStart  Opt[string] `json:"sales_start"`
@@ -110,6 +115,8 @@ const (
 	maxName        = 200
 	minPrice       = 0
 	maxPrice       = 100_000_000
+	maxFee         = 100_000_000 // Addendum B: fee_cents 0 to 100,000,000
+	maxTaxRateBps  = 2_500       // Addendum B: tax_rate_bps 0 to 2,500
 	minQuantity    = 1
 	maxQuantity    = 1_000_000
 	minPerOrder    = 1
@@ -117,7 +124,8 @@ const (
 	defPerOrder    = 10
 )
 
-// NewEvent builds a draft event from a create body. Description is optional.
+// NewEvent builds a draft event from a create body. Description is optional; tax_rate_bps
+// defaults to 0 (null is 400).
 func NewEvent(id, orgID string, f EventFields) (Event, error) {
 	if err := required(f.Title, "title"); err != nil {
 		return Event{}, err
@@ -157,6 +165,12 @@ func (e Event) Apply(f EventFields) (Event, error) {
 		if err := take(s.dst, s.o, s.name); err != nil {
 			return e, err
 		}
+	}
+	if err := take(&e.TaxRateBps, f.TaxRateBps, "tax_rate_bps"); err != nil {
+		return e, err
+	}
+	if e.TaxRateBps < 0 || e.TaxRateBps > maxTaxRateBps {
+		return e, apperr.Invalid("tax_rate_bps must be an integer from 0 to %d", maxTaxRateBps)
 	}
 	if strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > maxTitle {
 		return e, apperr.Invalid("title must be 1 to %d characters", maxTitle)
@@ -302,7 +316,8 @@ func sameWall(t, wall time.Time) bool {
 }
 
 // NewTicketType builds a ticket type from a create body: name, price_cents and quantity
-// are required; max_per_order defaults to 10; the sales bounds are optional.
+// are required; max_per_order defaults to 10; fee_cents defaults to 0 (null is 400); the
+// sales bounds are optional.
 func NewTicketType(id, eventID string, f TicketTypeFields) (TicketType, error) {
 	if err := required(f.Name, "name"); err != nil {
 		return TicketType{}, err
@@ -328,6 +343,9 @@ func (t TicketType) Apply(f TicketTypeFields) (TicketType, error) {
 	if err := take(&t.PriceCents, f.PriceCents, "price_cents"); err != nil {
 		return t, err
 	}
+	if err := take(&t.FeeCents, f.FeeCents, "fee_cents"); err != nil {
+		return t, err
+	}
 	if err := take(&t.Quantity, f.Quantity, "quantity"); err != nil {
 		return t, err
 	}
@@ -346,6 +364,8 @@ func (t TicketType) Apply(f TicketTypeFields) (TicketType, error) {
 		return t, apperr.Invalid("name must be 1 to %d characters", maxName)
 	case t.PriceCents < minPrice || t.PriceCents > maxPrice:
 		return t, apperr.Invalid("price_cents must be an integer from %d to %d", minPrice, maxPrice)
+	case t.FeeCents < 0 || t.FeeCents > maxFee:
+		return t, apperr.Invalid("fee_cents must be an integer from 0 to %d", maxFee)
 	case t.Quantity < minQuantity || t.Quantity > maxQuantity:
 		return t, apperr.Invalid("quantity must be an integer from %d to %d", minQuantity, maxQuantity)
 	case t.MaxPerOrder < minPerOrder || t.MaxPerOrder > maxPerOrder:
