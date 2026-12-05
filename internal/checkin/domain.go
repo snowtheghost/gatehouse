@@ -14,17 +14,20 @@ import (
 // adds back the code the caller just sent (checkedIn in http.go); the webhook and the
 // attendee list never carry it (T17).
 type Ticket struct {
-	Seq          int64       `json:"-"`
-	ID           string      `json:"id"`
-	OrderID      *string     `json:"order_id"` // null for complimentary (CSV-imported) tickets
-	EventID      string      `json:"event_id"`
-	TicketTypeID string      `json:"ticket_type_id"`
-	HolderEmail  string      `json:"holder_email"`
-	HolderName   string      `json:"holder_name"`
-	Status       string      `json:"status"`
-	PriceCents   int64       `json:"price_cents"`
-	CheckedInAt  *clock.Time `json:"checked_in_at"`
-	CreatedAt    clock.Time  `json:"created_at"`
+	Seq            int64       `json:"-"`
+	ID             string      `json:"id"`
+	OrderID        *string     `json:"order_id"` // null for complimentary (CSV-imported) tickets
+	EventID        string      `json:"event_id"`
+	TicketTypeID   string      `json:"ticket_type_id"`
+	HolderEmail    string      `json:"holder_email"`
+	HolderName     string      `json:"holder_name"`
+	Status         string      `json:"status"`
+	PricePaidCents int64       `json:"price_paid_cents"` // Addendum B: what it cost, fixed at order create
+	FeeCents       int64       `json:"fee_cents"`
+	TaxCents       int64       `json:"tax_cents"`
+	RefundedCents  int64       `json:"refunded_cents"` // 0 until it is void (D27)
+	CheckedInAt    *clock.Time `json:"checked_in_at"`
+	CreatedAt      clock.Time  `json:"created_at"`
 }
 
 // ValidateCode: a check-in needs a non-empty code.

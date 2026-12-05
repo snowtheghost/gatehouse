@@ -30,48 +30,80 @@ const (
 	TicketCheckedIn = "checked_in"
 )
 
+// Order is an order. Its money fields are sums over its tickets, fixed when it is created
+// (Addendum B): total_cents = subtotal_cents - discount_cents + fees_cents + tax_cents.
 type Order struct {
-	Seq        int64       `json:"-"`
-	ID         string      `json:"id"`
-	EventID    string      `json:"event_id"`
-	UserID     string      `json:"user_id"`
-	OrgID      string      `json:"-"`
-	Status     string      `json:"status"`
-	TotalCents int64       `json:"total_cents"`
-	ExpiresAt  *clock.Time `json:"expires_at"`
-	CardLast4  *string     `json:"card_last4"`
-	Items      []Item      `json:"items"`
-	CreatedAt  clock.Time  `json:"created_at"`
+	Seq           int64       `json:"-"`
+	ID            string      `json:"id"`
+	EventID       string      `json:"event_id"`
+	UserID        string      `json:"user_id"`
+	OrgID         string      `json:"-"`
+	Status        string      `json:"status"`
+	SubtotalCents int64       `json:"subtotal_cents"` // ticket prices before discount
+	DiscountCents int64       `json:"discount_cents"`
+	FeesCents     int64       `json:"fees_cents"`
+	TaxCents      int64       `json:"tax_cents"`
+	TotalCents    int64       `json:"total_cents"`
+	ExpiresAt     *clock.Time `json:"expires_at"`
+	CardLast4     *string     `json:"card_last4"`
+	Items         []Item      `json:"items"`
+	CreatedAt     clock.Time  `json:"created_at"`
 }
 
+// Item is one order line. UnitPriceCents is the ticket type's price when the order was
+// created; the Unit*Cents below it are what each of its tickets costs (PriceTicket), captured
+// then and copied onto the tickets issued at payment, so they never change afterwards.
 type Item struct {
-	TicketTypeID   string `json:"ticket_type_id"`
-	Quantity       int    `json:"quantity"`
-	UnitPriceCents int64  `json:"unit_price_cents"`
+	TicketTypeID       string `json:"ticket_type_id"`
+	Quantity           int    `json:"quantity"`
+	UnitPriceCents     int64  `json:"unit_price_cents"`
+	UnitPricePaidCents int64  `json:"-"`
+	UnitFeeCents       int64  `json:"-"`
+	UnitTaxCents       int64  `json:"-"`
+}
+
+// TicketPrice is what one ticket costs (Addendum B "What a ticket costs").
+type TicketPrice struct {
+	PricePaid int64 // the ticket type's price minus any promo discount
+	Fee       int64 // the ticket type's fee; promo codes never discount fees
+	Tax       int64 // (PricePaid + Fee) x taxBps / 10,000, to the nearest cent, halves up
+}
+
+// PriceTicket prices ONE ticket. Tax is per ticket and in whole cents, never on an order
+// total and never with floats (T34): (amount x bps + 5,000) / 10,000 in integers is the
+// nearest cent with halves rounded up, since amount and bps are never negative. The largest
+// product, (100,000,000 + 100,000,000) x 2,500, is far inside int64.
+func PriceTicket(priceCents, discountCents, feeCents int64, taxBps int) TicketPrice {
+	paid := priceCents - discountCents
+	return TicketPrice{PricePaid: paid, Fee: feeCents, Tax: ((paid+feeCents)*int64(taxBps) + 5000) / 10000}
 }
 
 // Ticket is an issued ticket. Code is shown to the buyer and to the org; webhooks.Emit
 // strips it from every webhook (T17).
 type Ticket struct {
-	Seq          int64       `json:"-"`
-	ID           string      `json:"id"`
-	OrderID      *string     `json:"order_id"` // null for complimentary (CSV-imported) tickets
-	EventID      string      `json:"event_id"`
-	TicketTypeID string      `json:"ticket_type_id"`
-	HolderEmail  string      `json:"holder_email"`
-	HolderName   string      `json:"holder_name"`
-	Code         string      `json:"code"`
-	Status       string      `json:"status"`
-	PriceCents   int64       `json:"price_cents"`
-	CheckedInAt  *clock.Time `json:"checked_in_at"`
-	CreatedAt    clock.Time  `json:"created_at"`
+	Seq            int64       `json:"-"`
+	ID             string      `json:"id"`
+	OrderID        *string     `json:"order_id"` // null for complimentary (CSV-imported) tickets
+	EventID        string      `json:"event_id"`
+	TicketTypeID   string      `json:"ticket_type_id"`
+	HolderEmail    string      `json:"holder_email"`
+	HolderName     string      `json:"holder_name"`
+	Code           string      `json:"code"`
+	Status         string      `json:"status"`
+	PricePaidCents int64       `json:"price_paid_cents"` // what it cost, fixed at order create (Addendum B)
+	FeeCents       int64       `json:"fee_cents"`
+	TaxCents       int64       `json:"tax_cents"`
+	RefundedCents  int64       `json:"refunded_cents"` // 0 until it is void (D27)
+	CheckedInAt    *clock.Time `json:"checked_in_at"`
+	CreatedAt      clock.Time  `json:"created_at"`
 }
 
 // EventRef is what an order needs of its event.
 type EventRef struct {
-	ID       string
-	OrgID    string
-	StartsAt time.Time
+	ID         string
+	OrgID      string
+	StartsAt   time.Time
+	TaxRateBps int
 }
 
 // Access says how a caller can see an order (from OrderVisibleTo).
@@ -178,15 +210,27 @@ func CheckRemaining(lines []Line, locked map[string]events.TicketType) error {
 // and always waits for disk, like every other write (Wren 12:23).
 func MayCommitAsync(o Order) bool { return o.Status == Pending }
 
-// NewOrder builds the order for checked lines, priced from their ticket types. A total of 0
-// is paid at once (tickets issued now, nothing held); otherwise it is pending and holds its
-// units until now + hold.
-func NewOrder(id, orgID, eventID, buyerID string, lines []Line, tts map[string]events.TicketType, now time.Time, hold time.Duration) Order {
+// NewOrder builds the order for checked lines, every ticket priced through PriceTicket from
+// its ticket type, its per-ticket discount (discounts, by ticket type id; empty without a
+// promo code) and the event's tax rate. The order's sums are over its tickets. It is free
+// only when total_cents is 0 (a ticket with price 0 but a fee is not free): then it is paid
+// at once (tickets issued now, nothing held); otherwise it is pending and holds its units
+// until now + hold.
+func NewOrder(id, orgID, eventID, buyerID string, lines []Line, tts map[string]events.TicketType, discounts map[string]int64,
+	taxBps int, now time.Time, hold time.Duration) Order {
 	o := Order{ID: id, OrgID: orgID, EventID: eventID, UserID: buyerID, Items: make([]Item, len(lines))}
 	for i, l := range lines {
-		o.Items[i] = Item{TicketTypeID: l.TicketTypeID, Quantity: l.Quantity, UnitPriceCents: tts[l.TicketTypeID].PriceCents}
-		o.TotalCents += int64(l.Quantity) * o.Items[i].UnitPriceCents
+		tt := tts[l.TicketTypeID]
+		p := PriceTicket(tt.PriceCents, discounts[tt.ID], tt.FeeCents, taxBps)
+		o.Items[i] = Item{TicketTypeID: l.TicketTypeID, Quantity: l.Quantity, UnitPriceCents: tt.PriceCents,
+			UnitPricePaidCents: p.PricePaid, UnitFeeCents: p.Fee, UnitTaxCents: p.Tax}
+		n := int64(l.Quantity)
+		o.SubtotalCents += n * tt.PriceCents
+		o.DiscountCents += n * (tt.PriceCents - p.PricePaid)
+		o.FeesCents += n * p.Fee
+		o.TaxCents += n * p.Tax
 	}
+	o.TotalCents = o.SubtotalCents - o.DiscountCents + o.FeesCents + o.TaxCents
 	if o.TotalCents == 0 {
 		o.Status = Paid
 		return o

@@ -394,3 +394,54 @@ func TestTicketTypeApply(t *testing.T) {
 		}
 	}
 }
+
+// Addendum B: "tax_rate_bps | Integer from 0 to 2,500. Defaults to 0" on events, and
+// "fee_cents | Integer from 0 to 100,000,000. Defaults to 0" on ticket types, both settable on
+// create and PATCH. null is refused like price_cents.
+func TestFeeAndTaxRateBounds(t *testing.T) {
+	ef := func() EventFields { return fields("UTC", "2027-06-01T19:00", "2027-06-01T22:00") }
+	if e, err := NewEvent("e", "o", ef()); err != nil || e.TaxRateBps != 0 {
+		t.Fatalf("default tax: %v %d", err, e.TaxRateBps)
+	}
+	for _, bps := range []int{0, 1, 2500} {
+		f := ef()
+		f.TaxRateBps = set(bps)
+		if e, err := NewEvent("e", "o", f); err != nil || e.TaxRateBps != bps {
+			t.Errorf("tax %d: %v", bps, err)
+		}
+	}
+	for name, o := range map[string]Opt[int]{"-1": set(-1), "2501": set(2501), "null": null[int]()} {
+		f := ef()
+		f.TaxRateBps = o
+		if _, err := NewEvent("e", "o", f); code(err) != apperr.Validation {
+			t.Errorf("tax %s: %q", name, code(err))
+		}
+		if _, err := (Event{Title: "x"}).Apply(EventFields{TaxRateBps: o}); code(err) != apperr.Validation {
+			t.Errorf("PATCH tax %s: %q", name, code(err))
+		}
+	}
+	if e, err := (Event{Title: "x", TaxRateBps: 1300}).Apply(EventFields{Title: set("y")}); err != nil || e.TaxRateBps != 1300 {
+		t.Fatalf("PATCH without tax_rate_bps changed it: %v %d", err, e.TaxRateBps)
+	}
+
+	if tt, err := NewTicketType("t", "e", ttFields()); err != nil || tt.FeeCents != 0 {
+		t.Fatalf("default fee: %v %d", err, tt.FeeCents)
+	}
+	for _, fee := range []int64{0, 1, 100_000_000} {
+		f := ttFields()
+		f.FeeCents = set(fee)
+		if tt, err := NewTicketType("t", "e", f); err != nil || tt.FeeCents != fee {
+			t.Errorf("fee %d: %v", fee, err)
+		}
+	}
+	for name, o := range map[string]Opt[int64]{"-1": set[int64](-1), "1e8+1": set[int64](100_000_001), "null": null[int64]()} {
+		f := ttFields()
+		f.FeeCents = o
+		if _, err := NewTicketType("t", "e", f); code(err) != apperr.Validation {
+			t.Errorf("fee %s: %q", name, code(err))
+		}
+		if _, err := (TicketType{Name: "x", Quantity: 1, MaxPerOrder: 1}).Apply(TicketTypeFields{FeeCents: o}); code(err) != apperr.Validation {
+			t.Errorf("PATCH fee %s: %q", name, code(err))
+		}
+	}
+}

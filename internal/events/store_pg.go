@@ -17,25 +17,25 @@ type PG struct{}
 // in every query goes through a $n parameter.
 const eventCols = `e.seq, e.id, e.org_id, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local,
 	e.starts_at, e.ends_at, e.status,
-	CASE WHEN e.cover_mime IS NULL THEN NULL ELSE '/api/events/' || e.id || '/cover' END, e.team_id, e.created_at`
+	CASE WHEN e.cover_mime IS NULL THEN NULL ELSE '/api/events/' || e.id || '/cover' END, e.team_id, e.tax_rate_bps, e.created_at`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
 	err := row.Scan(&e.Seq, &e.ID, &e.OrgID, &e.Title, &e.Description, &e.Timezone, &e.StartsAtLocal, &e.EndsAtLocal,
-		&e.StartsAt, &e.EndsAt, &e.Status, &e.CoverURL, &e.TeamID, &e.CreatedAt)
+		&e.StartsAt, &e.EndsAt, &e.Status, &e.CoverURL, &e.TeamID, &e.TaxRateBps, &e.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, errNoRows
 	}
 	return e, err
 }
 
-const ttCols = `t.seq, t.id, t.event_id, e.org_id, t.name, t.price_cents, t.quantity, t.max_per_order,
-	t.sales_start, t.sales_end, t.sold, t.held, t.created_at`
+const ttCols = `t.seq, t.id, t.event_id, e.org_id, t.name, t.price_cents, t.fee_cents, t.quantity, t.max_per_order,
+	t.sales_start, t.sales_end, t.sold, t.held, e.tax_rate_bps, t.created_at`
 
 func scanTT(row pgx.Row) (TicketType, error) {
 	var t TicketType
-	err := row.Scan(&t.Seq, &t.ID, &t.EventID, &t.OrgID, &t.Name, &t.PriceCents, &t.Quantity, &t.MaxPerOrder,
-		&t.SalesStart, &t.SalesEnd, &t.Sold, &t.Held, &t.CreatedAt)
+	err := row.Scan(&t.Seq, &t.ID, &t.EventID, &t.OrgID, &t.Name, &t.PriceCents, &t.FeeCents, &t.Quantity, &t.MaxPerOrder,
+		&t.SalesStart, &t.SalesEnd, &t.Sold, &t.Held, &t.TaxRateBps, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}
@@ -99,9 +99,9 @@ func scanEvents(rows pgx.Rows, err error) ([]Event, error) {
 // caller checked it, fails the events_team_fkey foreign key (team_id, org_id): errNoTeam.
 func (PG) InsertEvent(ctx context.Context, q db.Q, e Event) (Event, error) {
 	out, err := scanEvent(q.QueryRow(ctx, `INSERT INTO events AS e
-		(id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, team_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+eventCols,
-		e.ID, e.OrgID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status, e.TeamID))
+		(id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, team_id, tax_rate_bps)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+eventCols,
+		e.ID, e.OrgID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status, e.TeamID, e.TaxRateBps))
 	return out, teamFK(err)
 }
 
@@ -136,9 +136,9 @@ func (PG) ShareEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event,
 func (PG) UpdateEvent(ctx context.Context, q db.Q, orgID string, e Event) (Event, error) {
 	out, err := scanEvent(q.QueryRow(ctx, `UPDATE events AS e SET title = $3, description = $4, timezone = $5,
 		starts_at_local = $6, ends_at_local = $7, starts_at = $8, ends_at = $9, status = $10, team_id = $11,
-		updated_at = now()
+		tax_rate_bps = $12, updated_at = now()
 		WHERE e.org_id = $1 AND e.id = $2 RETURNING `+eventCols,
-		orgID, e.ID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status, e.TeamID))
+		orgID, e.ID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status, e.TeamID, e.TaxRateBps))
 	return out, teamFK(err)
 }
 
@@ -191,10 +191,10 @@ func (PG) TicketTypesOf(ctx context.Context, q db.Q, eventIDs []string) ([]Ticke
 // InsertTicketType inserts t under its event only if that event belongs to orgID.
 func (PG) InsertTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) {
 	err := q.QueryRow(ctx, `INSERT INTO ticket_types
-		(id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end)
-		SELECT $1, e.id, $4, $5, $6, $7, $8, $9 FROM events e WHERE e.id = $2 AND e.org_id = $3
+		(id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, fee_cents)
+		SELECT $1, e.id, $4, $5, $6, $7, $8, $9, $10 FROM events e WHERE e.id = $2 AND e.org_id = $3
 		RETURNING seq, created_at`,
-		t.ID, t.EventID, orgID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd).Scan(&t.Seq, &t.CreatedAt)
+		t.ID, t.EventID, orgID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd, t.FeeCents).Scan(&t.Seq, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}
@@ -204,7 +204,7 @@ func (PG) InsertTicketType(ctx context.Context, q db.Q, orgID string, t TicketTy
 
 func (PG) UpdateTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) {
 	return scanTT(q.QueryRow(ctx, `UPDATE ticket_types AS t SET name = $3, price_cents = $4, quantity = $5,
-		max_per_order = $6, sales_start = $7, sales_end = $8, updated_at = now()
+		max_per_order = $6, sales_start = $7, sales_end = $8, fee_cents = $9, updated_at = now()
 		FROM events e WHERE e.id = t.event_id AND e.org_id = $1 AND t.id = $2 RETURNING `+ttCols,
-		orgID, t.ID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd))
+		orgID, t.ID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd, t.FeeCents))
 }
