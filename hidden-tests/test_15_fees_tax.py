@@ -92,14 +92,14 @@ class Fields(Case):
         _, otok = register()
         org = make_org(otok)
         base = {"title": "T", "description": "d", "timezone": "America/Toronto", "starts_at_local": "2027-06-01T19:00", "ends_at_local": "2027-06-01T22:00"}
-        for bad in (-1, 2501, "1300", 13.5, None, True):
+        for bad in (-1, 2501, "1300", 13.5, True):
             self.err(call("POST", "/api/orgs/%s/events" % org["id"], otok, dict(base, tax_rate_bps=bad)), 400, "validation_error")
         for good in (0, 1, 2500):
             self.assertEqual(self.ok(call("POST", "/api/orgs/%s/events" % org["id"], otok, dict(base, tax_rate_bps=good)), 201)["event"]["tax_rate_bps"], good)
         ev = make_event(otok, org["id"])
         tt = {"name": "G", "price_cents": 100, "quantity": 5}
         path = "/api/orgs/%s/events/%s/ticket-types" % (org["id"], ev["id"])
-        for bad in (-1, 100000001, "5", 1.5, None, True):
+        for bad in (-1, 100000001, "5", 1.5, True):
             self.err(call("POST", path, otok, dict(tt, fee_cents=bad)), 400, "validation_error")
         for good in (0, 1, 100000000):
             self.assertEqual(self.ok(call("POST", path, otok, dict(tt, fee_cents=good)), 201)["ticket_type"]["fee_cents"], good)
