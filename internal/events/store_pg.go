@@ -53,9 +53,10 @@ func (PG) TicketTypeInEvent(ctx context.Context, q db.Q, eventID, ttID string) (
 
 // LockTicketTypes locks the rows in ascending id order: Postgres applies FOR UPDATE after
 // the sort, so every transaction takes these locks in the same order and none deadlock.
-func (PG) LockTicketTypes(ctx context.Context, q db.Q, sortedIDs []string) ([]TicketType, error) {
+// Only rows of eventID are locked or returned (T2, T20).
+func (PG) LockTicketTypes(ctx context.Context, q db.Q, eventID string, sortedIDs []string) ([]TicketType, error) {
 	rows, err := q.Query(ctx, `SELECT `+ttCols+` FROM ticket_types t JOIN events e ON e.id = t.event_id
-		WHERE t.id = ANY($1) ORDER BY t.id COLLATE "C" FOR UPDATE OF t`, sortedIDs)
+		WHERE t.id = ANY($1) AND t.event_id = $2 ORDER BY t.id COLLATE "C" FOR UPDATE OF t`, sortedIDs, eventID)
 	if err != nil {
 		return nil, err
 	}

@@ -51,14 +51,15 @@ func (f fixture) position(t *testing.T, user, evt, tt string) int {
 	return pos
 }
 
-// lapse ends a pending order the way cancel (status cancelled) and expiry (status expired)
-// do: under the ticket type's row lock, pending -> status, then Release its one unit from held.
-func (f fixture) lapse(t *testing.T, orderID, ttID, status string) []orders.Order {
+// lapse ends a pending order (of event evtID) the way cancel (status cancelled) and expiry
+// (status expired) do: under the ticket type's row lock, pending -> status, then Release its
+// one unit from held.
+func (f fixture) lapse(t *testing.T, orderID, evtID, ttID, status string) []orders.Order {
 	t.Helper()
 	ctx := context.Background()
 	var promoted []orders.Order
 	err := db.InTx(ctx, f.pool, func(tx pgx.Tx) error {
-		locked, err := f.ev.LockTicketTypes(ctx, tx, []string{ttID})
+		locked, err := f.ev.LockTicketTypes(ctx, tx, evtID, []string{ttID})
 		if err != nil {
 			return err
 		}
@@ -235,7 +236,7 @@ func TestCancelOrExpiryPromotesFirstInLine(t *testing.T) {
 			f.join(t, a, evt, tt)
 			f.join(t, b, evt, tt)
 
-			p := f.lapse(t, hold, tt, status)
+			p := f.lapse(t, hold, evt, tt, status)
 			if len(p) != 1 {
 				t.Fatalf("promoted %d orders", len(p))
 			}
@@ -271,7 +272,7 @@ func TestRefundPromotesOnePersonPerUnit(t *testing.T) {
 	for _, u := range people {
 		f.join(t, u, evt, tt)
 	}
-	p, after := f.release(t, tt, 2, events.FromSold)
+	p, after := f.release(t, evt, tt, 2, events.FromSold)
 	if len(p) != 2 {
 		t.Fatalf("promoted %d", len(p))
 	}
@@ -300,7 +301,7 @@ func TestFreeTicketTypePromotionIsPaid(t *testing.T) {
 	a := dbtest.User(t, f.pool)
 	f.join(t, a, evt, tt)
 
-	p, after := f.release(t, tt, 1, events.FromSold) // a free ticket refunded
+	p, after := f.release(t, evt, tt, 1, events.FromSold) // a free ticket refunded
 	if len(p) != 1 || p[0].UserID != a || p[0].Status != orders.Paid || p[0].ExpiresAt != nil || p[0].TotalCents != 0 {
 		t.Fatalf("promoted %+v", p)
 	}
@@ -332,11 +333,11 @@ func TestLapsedPromotionPromotesNextThenPublicSale(t *testing.T) {
 	f.join(t, a, evt, tt)
 	f.join(t, b, evt, tt)
 
-	pa := f.lapse(t, hold, tt, orders.Cancelled)
+	pa := f.lapse(t, hold, evt, tt, orders.Cancelled)
 	if len(pa) != 1 || pa[0].UserID != a || f.remaining(t, tt) != 0 {
 		t.Fatalf("first promotion %+v", pa)
 	}
-	pb := f.lapse(t, pa[0].ID, tt, orders.Expired) // a's promoted order expires
+	pb := f.lapse(t, pa[0].ID, evt, tt, orders.Expired) // a's promoted order expires
 	if len(pb) != 1 {
 		t.Fatalf("expired promotion promoted %d", len(pb))
 	}
@@ -344,7 +345,7 @@ func TestLapsedPromotionPromotesNextThenPublicSale(t *testing.T) {
 	if f.position(t, b, evt, tt) != 0 || f.remaining(t, tt) != 0 {
 		t.Fatal("b still listed, or the unit went on sale")
 	}
-	if p := f.lapse(t, pb[0].ID, tt, orders.Cancelled); len(p) != 0 { // b cancels; nobody waits
+	if p := f.lapse(t, pb[0].ID, evt, tt, orders.Cancelled); len(p) != 0 { // b cancels; nobody waits
 		t.Fatalf("promoted from an empty list: %+v", p)
 	}
 	if r := f.remaining(t, tt); r != 1 {
@@ -376,7 +377,7 @@ func TestConcurrentLapsesPromoteEachUnitOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			p := f.lapse(t, o, tt, orders.Cancelled)
+			p := f.lapse(t, o, evt, tt, orders.Cancelled)
 			mu.Lock()
 			for _, x := range p {
 				promoted = append(promoted, x.UserID)

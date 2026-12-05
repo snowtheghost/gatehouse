@@ -1,7 +1,10 @@
 package httpx
 
 import (
-	"crypto/hmac"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -17,38 +20,59 @@ const (
 	MaxLimit     = 100
 )
 
-// Cursors signs and checks pagination cursors. A cursor is base64url(seq || HMAC(secret,
-// path || seq)[:16]): opaque, bound to the list's path, and refused if we didn't issue it (T6).
-// The secret is generated once and stored in the database, so cursors survive restarts.
-type Cursors struct{ secret []byte }
+// Cursors seals and opens pagination cursors. A cursor is
+// base64url(nonce || AES-256-GCM(seq) with the list's path as additional data): the
+// internal row number is encrypted under a random nonce, so a cursor reveals nothing (not
+// even how many rows other tenants created), and the GCM tag binds it to the path and
+// refuses any cursor we didn't issue (T6). The key is derived with HKDF-SHA256 from a
+// secret generated once and stored in the database, so cursors survive restarts.
+type Cursors struct{ aead cipher.AEAD }
 
-func NewCursors(secret []byte) *Cursors { return &Cursors{secret: secret} }
+// cursorLen is the decoded length of every cursor: nonce, sealed 8-byte seq, tag.
+const cursorLen = 12 + 8 + 16
 
-func (cs *Cursors) mac(path string, seq uint64) []byte {
-	m := hmac.New(sha256.New, cs.secret)
-	m.Write([]byte(path))
-	m.Write([]byte{0})
-	_ = binary.Write(m, binary.BigEndian, seq)
-	return m.Sum(nil)[:16]
+var errBadCursor = errors.New("bad cursor")
+
+func NewCursors(secret []byte) *Cursors {
+	key, err := hkdf.Key(sha256.New, secret, nil, "gatehouse pagination cursor v1", 32)
+	if err != nil {
+		panic(err) // only for a key length HKDF-SHA256 can't produce; 32 always works
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err) // never: the key is 32 bytes
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		panic(err) // never: AES has a 16-byte block
+	}
+	return &Cursors{aead: aead}
 }
 
 // Sign returns the cursor meaning "items after seq" for the list at path.
 func (cs *Cursors) Sign(path string, seq int64) string {
-	b := binary.BigEndian.AppendUint64(nil, uint64(seq))
-	return base64.RawURLEncoding.EncodeToString(append(b, cs.mac(path, uint64(seq))...))
+	nonce := make([]byte, cs.aead.NonceSize(), cursorLen)
+	_, _ = rand.Read(nonce) // never fails (crypto/rand panics on failure since Go 1.24)
+	b := cs.aead.Seal(nonce, nonce, binary.BigEndian.AppendUint64(nil, uint64(seq)), []byte(path))
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // Verify returns the seq inside cursor, or an error if we didn't issue it for path.
 func (cs *Cursors) Verify(path, cursor string) (int64, error) {
 	b, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || len(b) != 24 {
-		return 0, errors.New("bad cursor")
+	if err != nil || len(b) != cursorLen {
+		return 0, errBadCursor
 	}
-	seq := binary.BigEndian.Uint64(b[:8])
-	if !hmac.Equal(b[8:], cs.mac(path, seq)) || int64(seq) < 0 {
-		return 0, errors.New("bad cursor")
+	n := cs.aead.NonceSize()
+	plain, err := cs.aead.Open(nil, b[:n], b[n:], []byte(path))
+	if err != nil || len(plain) != 8 {
+		return 0, errBadCursor
 	}
-	return int64(seq), nil
+	seq := int64(binary.BigEndian.Uint64(plain))
+	if seq < 0 {
+		return 0, errBadCursor
+	}
+	return seq, nil
 }
 
 // PageReq is a parsed ?limit=&cursor=. Stores query

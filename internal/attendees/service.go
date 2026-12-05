@@ -47,7 +47,7 @@ func (s *Service) Import(ctx context.Context, orgID, eventID string, file []byte
 		if err != nil {
 			return err
 		}
-		locked, err := s.events.LockTicketTypes(ctx, tx, ttIDs)
+		locked, err := s.events.LockTicketTypes(ctx, tx, eventID, ttIDs)
 		if err != nil {
 			return err
 		}

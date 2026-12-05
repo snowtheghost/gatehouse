@@ -46,16 +46,17 @@ func (s *Service) TicketTypeInEvent(ctx context.Context, q db.Q, eventID, ttID s
 	return t, err
 }
 
-// LockTicketTypes locks the given ticket types (SELECT ... FOR UPDATE) inside tx, always in
-// ascending id order so concurrent orders never deadlock, and returns them in that order
-// with fresh counters. Duplicates are ignored; ids that don't exist are simply absent from
-// the result (the caller decides: e.g. orders answer 400 for a ticket type not in the event).
-// Every change to sold/held must happen while holding these locks (T20).
-func (s *Service) LockTicketTypes(ctx context.Context, tx db.Q, ttIDs []string) ([]TicketType, error) {
+// LockTicketTypes locks the given ticket types of eventID (SELECT ... FOR UPDATE) inside tx,
+// always in ascending id order so concurrent orders never deadlock, and returns them in that
+// order with fresh counters. Duplicates are ignored; ids that don't exist or belong to another
+// event are simply absent from the result, filtered in the SQL (the caller decides: e.g.
+// orders answer 400 for a ticket type not in the event).
+// Every change to sold/held must happen while holding these locks (T2, T20).
+func (s *Service) LockTicketTypes(ctx context.Context, tx db.Q, eventID string, ttIDs []string) ([]TicketType, error) {
 	sorted := slices.Clone(ttIDs)
 	slices.Sort(sorted)
 	sorted = slices.Compact(sorted)
-	return s.store.LockTicketTypes(ctx, tx, sorted)
+	return s.store.LockTicketTypes(ctx, tx, eventID, sorted)
 }
 
 // AddCounters changes a locked ticket type's counters by dSold and dHeld (may be negative).
@@ -246,7 +247,7 @@ func (s *Service) PatchTicketType(ctx context.Context, orgID, eventID, ttID stri
 		if err != nil {
 			return err
 		}
-		locked, err := s.LockTicketTypes(ctx, tx, []string{ttID})
+		locked, err := s.LockTicketTypes(ctx, tx, e.ID, []string{ttID})
 		if err != nil {
 			return err
 		}

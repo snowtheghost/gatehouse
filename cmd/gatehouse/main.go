@@ -101,15 +101,7 @@ func run() error {
 	waitWebhooks := webhooksSvc.Run(workCtx, webhookWorkers)
 	defer func() { stopWork(); waitWebhooks() }() // before pool.Close: in-flight deliveries finish and are recorded
 
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           httpx.Wrap(mux),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
+	srv := newServer(cfg.Addr, httpx.Wrap(mux))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	slog.Info("listening", "addr", cfg.Addr)
@@ -124,6 +116,22 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// newServer is the HTTP server: timeouts and the header cap. The cap is Go's default
+// (1 MiB), far above the pipeline's own 512-byte token check, so oversized headers reach
+// our handlers and get the spec's JSON error body. Over the cap net/http itself answers a
+// plain-text 431 before our code runs (a 100 KB Authorization header did at 64 KiB).
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    http.DefaultMaxHeaderBytes,
+	}
 }
 
 // connect retries for up to 60 s while the database starts.
