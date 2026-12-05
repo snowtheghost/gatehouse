@@ -643,25 +643,28 @@ func TestT2PublicRoutesUnaffected(t *testing.T) {
 
 // T1 brief: "An event inserted into that team concurrently either commits first (delete then
 // sees it: 409) or fails its FK after the delete: T2 maps that to 404." The same holds for a
-// move. Each round fires 20 moves of 20 events into one team and its DELETE at once: either the
-// delete wins (204, every move 404, nothing moved) or it sees a moved event (409), and every
+// move. Each round fires n moves of n events into one team, n creates into it and its DELETE
+// at once (n is 1 or 20, so both sides win some rounds): either the delete wins (204, every
+// move and create 404, nothing moved) or it sees a moved or created event (409), and every
 // event is in the target team exactly when its move answered 200. Never a 500.
 func TestT2MovesAndCreatesRacingATeamDelete(t *testing.T) {
 	base := baseURL(t)
 	owner, org := evSetup(t, base)
 	tr := &t2Tree{base: base, owner: owner, org: org}
 	home := t2Team(t, base, owner.Token, org, "Home", "")
-	const n = 20
-	sawDelete, sawMove := false, false
-	for round := 0; round < 6; round++ {
+	sawDelete, sawMove := 0, 0
+	for round := 0; round < 16; round++ {
+		n := 1
+		if round%4 == 3 {
+			n = 20
+		}
 		target := t2Team(t, base, owner.Token, org, fmt.Sprintf("Racy %d", round), "")
-		var evIDs [n]string
+		evIDs := make([]string, n)
 		for i := range evIDs {
 			evIDs[i] = tr.draft(t, home)
 		}
-		var moves [n]resp
-		var created [n]resp
-		var errs [2*n + 1]error
+		moves, created := make([]resp, n), make([]resp, n)
+		errs := make([]error, 2*n+1)
 		var del resp
 		start := make(chan struct{})
 		var wg sync.WaitGroup
@@ -713,13 +716,13 @@ func TestT2MovesAndCreatesRacingATeamDelete(t *testing.T) {
 		}
 		switch {
 		case del.Status == 204 && ok == 0:
-			sawDelete = true
+			sawDelete++
 		case del.Status == 409 && ok > 0:
-			sawMove = true
+			sawMove++
 			expectErr(t, del, 409, "team_not_empty")
 		default:
 			t.Fatalf("round %d: delete %d %s with %d moves or creates through", round, del.Status, del.Body, ok)
 		}
 	}
-	t.Logf("delete won some round: %v; a move or create won some round: %v", sawDelete, sawMove)
+	t.Logf("rounds the delete won: %d; rounds a move or create won: %d", sawDelete, sawMove)
 }
