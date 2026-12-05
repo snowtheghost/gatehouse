@@ -4,6 +4,8 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
+States (updated 12:10 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+
 ## Runtime contract
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
@@ -12,10 +14,10 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 | C3 | Data survives `docker compose restart`; `down -v` resets | 1 | deploy | - |
 | C4 | Env defaults in `docker-compose.yml`: `ORDER_HOLD_SECONDS=600`, `WEBHOOK_RETRY_BASE_SECONDS=2`, `WEBHOOK_ALLOWED_HOSTS=` | 1 | deploy | green |
 | C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | green |
-| C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | - |
-| C7 | Cross-tenant access is always 404 | 1, all | 03, 04, 06, 08 | - |
+| C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | part: holds on every route that exists (audits 1 and 2); pay, cancel and refund routes not built |
+| C7 | Cross-tenant access is always 404 | 1, all | 03, 04, 06, 08 | part: 404 on every route that exists (audits, test 03, Airy's probes); money routes not built |
 | C8 | Pagination: default 50, max 100, over 100 treated as 100, under 1 is 400, unknown cursor is 400, `{items,next_cursor}`, oldest first | 1 | 01 | green |
-| C9 | Money in integer cents; timestamps UTC ISO 8601 with `Z`; opaque unguessable ids | 1 | 04, 05 | - |
+| C9 | Money in integer cents; timestamps UTC ISO 8601 with `Z`; opaque unguessable ids | 1 | 04, 05 | part: cents, `Z` timestamps and ids checked on everything that exists; ledger amounts not built |
 | C10 | Malformed input gives 4xx, never 500 or a crash | 1 | 01 | green |
 
 ## Auth, orgs, members
@@ -37,40 +39,40 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 ## Events and ticket types
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| E1 | Create event as `draft`; list all statuses; detail `{event, ticket_types}`; PATCH changes only sent fields | 3 | 04 | - |
-| E2 | IANA timezone (unknown is 400); local wall-clock in, local and UTC out | 3 | 04 | - |
-| E3 | DST gap is `400 invalid_local_time`; DST fold resolves to the earlier time | 3 | 04 | - |
-| E4 | `ends_at` after `starts_at`, else 400 | 3 | 04 | - |
-| E5 | Publish needs a ticket type (`409 no_ticket_types`); publishing twice is 200 and changes nothing | 3 | 04 | - |
+| E1 | Create event as `draft`; list all statuses; detail `{event, ticket_types}`; PATCH changes only sent fields | 3 | 04 | green |
+| E2 | IANA timezone (unknown is 400); local wall-clock in, local and UTC out | 3 | 04 | green |
+| E3 | DST gap is `400 invalid_local_time`; DST fold resolves to the earlier time | 3 | 04 | green |
+| E4 | `ends_at` after `starts_at`, else 400 | 3 | 04 | green |
+| E5 | Publish needs a ticket type (`409 no_ticket_types`); publishing twice is 200 and changes nothing | 3 | 04 | green |
 | E6 | A cancelled event refuses edit, publish, cancel, ticket type add or edit with `409 event_cancelled` | 3, 8 | 04 | - |
-| E7 | Public list and detail show published events only; `?org={slug}`; unknown slug is an empty list | 3 | 04 | - |
-| E8 | Ticket type bounds: price 0 to 100,000,000; quantity 1 to 1,000,000; max_per_order 1 to 1,000, default 10 | 3 | 04 | - |
-| E9 | Sales window: optional `sales_start`, `sales_end`; sales always close at event start | 3, 4 | 05 | - |
-| E10 | `remaining` = quantity minus sold minus held | 3, 4 | 04, 05 | - |
-| E11 | Lowering quantity below sold plus held is `409 quantity_below_sold` | 3 | 04 | - |
-| E12 | Owners and staff create, edit, publish; only owners cancel (staff 403); no delete route | 3, 8 | 04 | - |
+| E7 | Public list and detail show published events only; `?org={slug}`; unknown slug is an empty list | 3 | 04 | green |
+| E8 | Ticket type bounds: price 0 to 100,000,000; quantity 1 to 1,000,000; max_per_order 1 to 1,000, default 10 | 3 | 04 | green |
+| E9 | Sales window: optional `sales_start`, `sales_end`; sales always close at event start | 3, 4 | 05 | part: before `sales_start` and after `sales_end` checked; closing at event start not checked |
+| E10 | `remaining` = quantity minus sold minus held | 3, 4 | 04, 05 | green |
+| E11 | Lowering quantity below sold plus held is `409 quantity_below_sold` | 3 | 04 | green |
+| E12 | Owners and staff create, edit, publish; only owners cancel (staff 403); no delete route | 3, 8 | 04 | part: create, edit, publish by owner and staff checked; owner-only cancel not built |
 | E13 | Cancel cascade: void every non-void ticket (checked-in too), refund the paid ones with ledger entries and `order.refunded`, cancel pending orders, clear the waitlist, fire `event.cancelled`; drafts and started events can be cancelled | 8 | 06, 08 | - |
 
 ## Orders and payments
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| P1 | Create order `201 {order, tickets}` for published events only (else 404) | 4 | 05 | - |
-| P2 | All or nothing: `409 sold_out` and nothing held | 4 | 05, 09 | - |
-| P3 | Ticket type from another event is `400 validation_error` | 4 | 05 | - |
-| P4 | Lines for one ticket type are summed; over `max_per_order` is `400 max_per_order_exceeded` | 4 | 05 | - |
-| P5 | Outside the sales window or after start is `409 sales_closed` | 4 | 05 | - |
-| P6 | Holds for `ORDER_HOLD_SECONDS`, returns `expires_at` | 4 | 05 | - |
-| P7 | A total of 0 is created `paid`, tickets issued, no ledger entry | 4 | 05 | - |
-| P8 | `Idempotency-Key` required, 1 to 255 printable ASCII, per user, kept 24 h; same body replays the response; line order and splits don't matter; different body is `409 idempotency_conflict`; a failed request doesn't use the key; concurrent same key makes one order | 4 | 05, 09 | - |
+| P1 | Create order `201 {order, tickets}` for published events only (else 404) | 4 | 05 | green |
+| P2 | All or nothing: `409 sold_out` and nothing held | 4 | 05, 09 | green |
+| P3 | Ticket type from another event is `400 validation_error` | 4 | 05 | green |
+| P4 | Lines for one ticket type are summed; over `max_per_order` is `400 max_per_order_exceeded` | 4 | 05 | green |
+| P5 | Outside the sales window or after start is `409 sales_closed` | 4 | 05 | part: sales window checked; an event that has started not checked |
+| P6 | Holds for `ORDER_HOLD_SECONDS`, returns `expires_at` | 4 | 05 | green |
+| P7 | A total of 0 is created `paid`, tickets issued, no ledger entry | 4 | 05 | part: created paid with tickets; the no-ledger clause waits on the ledger |
+| P8 | `Idempotency-Key` required, 1 to 255 printable ASCII, per user, kept 24 h; same body replays the response; line order and splits don't matter; different body is `409 idempotency_conflict`; a failed request doesn't use the key; concurrent same key makes one order | 4 | 05, 09 | green, except the 24 h retention, which is not tested |
 | P9 | Cards: 4242... pays; 4000...0002 is `402 payment_declined` and stays pending; anything else `400 invalid_card` | 5 | 05 | - |
 | P10 | Paying a non-pending order is `409 invalid_order_state`; never charge or issue twice | 5 | 05, 09 | - |
 | P11 | Never store or log the full card number | 5 | review | - |
 | P12 | Payment writes one `payment` ledger entry for the total and one ticket per unit | 5 | 05 | - |
 | P13 | Expiry: past `expires_at` becomes `expired`, inventory released; pay or cancel after `expires_at` is `409 invalid_order_state` even if it still shows pending | 4, 5 | 05 (short hold) | - |
 | P14 | Cancel a pending order releases at once; cancelling a non-pending order is `409 invalid_order_state` | 5 | 05 | - |
-| P15 | Ticket `code` has at least 128 random bits; `holder_email` defaults to the buyer | 5 | 05 | - |
-| P16 | Who sees an order: the buyer, plus owner and staff of the event's org; pay or cancel someone else's is 403 for members, 404 for others | 4, 5 | 05 | - |
-| P17 | `GET /api/me/orders`, `GET /api/me/tickets` (by holder email), `GET /api/orgs/{orgId}/orders` | 4, 5 | 05 | - |
+| P15 | Ticket `code` has at least 128 random bits; `holder_email` defaults to the buyer | 5 | 05 | green |
+| P16 | Who sees an order: the buyer, plus owner and staff of the event's org; pay or cancel someone else's is 403 for members, 404 for others | 4, 5 | 05 | part: who can view is checked; pay and cancel not built |
+| P17 | `GET /api/me/orders`, `GET /api/me/tickets` (by holder email), `GET /api/orgs/{orgId}/orders` | 4, 5 | 05 | green |
 
 ## Refunds, ledger, waitlist
 | # | Rule | Piece | Test | State |
@@ -82,30 +84,30 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 | R5 | Each refund writes one `refund` ledger entry and fires `order.refunded` | 6 | 06, 08 | - |
 | L1 | Ledger: paginated, append-only, `summary {gross_cents, refunded_cents, net_cents}` covering the whole org on every page; owner only | 6 | 06 | - |
 | L2 | Gross equals every order ever paid; refunded equals every ticket voided by refund or event cancel; holds after concurrent buying and refunding | 6, 8 | 06, 09 | - |
-| W1 | Join needs a published, not-started event and `remaining` 0 (`409 not_sold_out`); twice is `409 already_on_waitlist` | 7 | 06 | - |
-| W2 | Positions from 1, first come first served, close up when someone leaves or is promoted; leaving when not on the list is 404; `GET .../waitlist/me` | 7 | 06 | - |
+| W1 | Join needs a published, not-started event and `remaining` 0 (`409 not_sold_out`); twice is `409 already_on_waitlist` | 7 | 06 | part: all checked except an event that has started |
+| W2 | Positions from 1, first come first served, close up when someone leaves or is promoted; leaving when not on the list is 404; `GET .../waitlist/me` | 7 | 06 | green |
 | W3 | Released inventory promotes the first in line into a `pending` order for 1 ticket (or `paid` if free), removes them, fires `waitlist.promoted`; one person per unit; a failed promotion passes to the next | 7 | 06, 09 | - |
 | W4 | Released inventory returns to public sale only when the waitlist is empty | 7 | 06 | - |
 
 ## Check-in, attendees, CSV, covers
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| K1 | Check-in sets `checked_in` and `checked_in_at`; second is `409 already_checked_in`; exactly one of two simultaneous scans wins | 9 | 07, 09 | - |
-| K2 | Void ticket is `409 ticket_void`; unknown code or another event's ticket is 404 | 9 | 07 | - |
-| K3 | Attendee list with `?q=` on name or email, case-insensitive substring, `%` and `_` literal | 9 | 07 | - |
-| V1 | CSV import: `email,name,ticket_type` with header, UTF-8; each valid row issues a complimentary ticket (no order, no ledger) | 10 | 07 | - |
-| V2 | Invalid rows skipped and reported `{row, reason}` (rows count from 1); valid rows still import | 10 | 07 | - |
-| V3 | Needing more than `remaining` rejects the whole import with `409 sold_out` | 10 | 07 | - |
-| V4 | Over 1 MB or over 1,000 data rows is `413 payload_too_large` | 10 | 07 | - |
-| V5 | CSV export: `ticket_id,email,name,ticket_type,status,checked_in_at`, every ticket in every status, safe in Excel and Sheets | 10 | 07 | - |
-| M1 | Cover upload: PNG and JPEG only by content (`400 unsupported_media_type`), over 5 MB is 413, replaces the old one | 11 | 07 | - |
-| M2 | Cover served with the right `Content-Type`, for published events; `cover_url` on events, null when none | 11 | 07 | - |
+| K1 | Check-in sets `checked_in` and `checked_in_at`; second is `409 already_checked_in`; exactly one of two simultaneous scans wins | 9 | 07, 09 | part: check-in and the second 409 checked on main (audit 2); the simultaneous scan test needs pay |
+| K2 | Void ticket is `409 ticket_void`; unknown code or another event's ticket is 404 | 9 | 07 | part: unknown code and another event's ticket are 404; void needs refunds |
+| K3 | Attendee list with `?q=` on name or email, case-insensitive substring, `%` and `_` literal | 9 | 07 | green |
+| V1 | CSV import: `email,name,ticket_type` with header, UTF-8; each valid row issues a complimentary ticket (no order, no ledger) | 10 | 07 | part: tickets issued with no order; the no-ledger clause waits on the ledger |
+| V2 | Invalid rows skipped and reported `{row, reason}` (rows count from 1); valid rows still import | 10 | 07 | green |
+| V3 | Needing more than `remaining` rejects the whole import with `409 sold_out` | 10 | 07 | green |
+| V4 | Over 1 MB or over 1,000 data rows is `413 payload_too_large` | 10 | 07 | green |
+| V5 | CSV export: `ticket_id,email,name,ticket_type,status,checked_in_at`, every ticket in every status, safe in Excel and Sheets | 10 | 07 | part: columns, every ticket, formula safety checked; only `valid` tickets were in the export |
+| M1 | Cover upload: PNG and JPEG only by content (`400 unsupported_media_type`), over 5 MB is 413, replaces the old one | 11 | 07 | green |
+| M2 | Cover served with the right `Content-Type`, for published events; `cover_url` on events, null when none | 11 | 07 | green |
 
 ## Webhooks
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| H1 | Create `201 {webhook, secret}` (secret shown once), list without secrets, delete, deliveries list with `status_code` and `created_at`; owner only | 12 | 08 | - |
-| H2 | Only `http` and `https`; hosts resolving to loopback, private, link-local or metadata addresses are refused at registration and at delivery | 12 | 08 | - |
+| H1 | Create `201 {webhook, secret}` (secret shown once), list without secrets, delete, deliveries list with `status_code` and `created_at`; owner only | 12 | 08 | part: create, list, delete, owner only checked; the deliveries list was only seen empty |
+| H2 | Only `http` and `https`; hosts resolving to loopback, private, link-local or metadata addresses are refused at registration and at delivery | 12 | 08 | part: refused at registration (audit 2, Airy's probes); delivery time not tested from outside yet |
 | H3 | `WEBHOOK_ALLOWED_HOSTS` exempts exact hostnames, ignoring case | 12 | 08 | - |
 | H4 | Body `{id, type, created_at, data}`; `id` the same on every retry; `data` holds the API's objects; never ticket codes | 12 | 08 | - |
 | H5 | Headers `X-Gatehouse-Timestamp`, `X-Gatehouse-Signature: sha256=<hex>` of HMAC-SHA256 over `timestamp.raw_body` | 12 | 08 | - |
@@ -125,7 +127,7 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 | # | Item | Owner | State |
 |---|---|---|---|
 | S1 | Repo public | Wren | - |
-| S2 | `README.md`: architecture, how to run tests, known limitations | Wren | - |
+| S2 | `README.md`: architecture, how to run tests, known limitations | Wren | started |
 | S3 | `HARNESS.md`: agent setup, where the harness files live, how to use it | Wren | - |
 | S4 | `DECISIONS.md` | Wren | started |
 | S5 | Link emailed to the host before 7:00 PM, Justin's name in the subject | Wren | - |

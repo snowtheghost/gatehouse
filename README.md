@@ -77,7 +77,14 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-(kept current as pieces land; see `LIVE.md` for the state of the build)
+As of 12:10 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+
+- **Not built yet:** paying and cancelling orders, refunds, the ledger, cancelling an event, and with them waitlist promotion on release. Order creation, holds and expiry are in.
+- Request headers over 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body.
+- A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
+- The login rate limit is per email, as the spec defines it. There is no limit per client address.
+- `docker-compose.yml` carries a default database password so that `docker compose up` needs no setup. The database is not published outside the compose network.
+- Not yet verified by us: a cold start on a clean machine, data surviving `docker compose restart`, the 24 hour token expiry and the 24 hour idempotency key retention (none of these has been waited out or run end to end).
 
 ## Where things are
 
