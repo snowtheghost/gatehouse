@@ -145,18 +145,24 @@ func SalesOpen(tt events.TicketType, eventStart, now time.Time) bool {
 	return now.Before(eventStart)
 }
 
-// CheckAvailable is the 409 step, run under the ticket type locks. All or nothing: if any
-// line is off sale the order is 409 sales_closed, and if any line needs more than its
-// ticket type's remaining it is 409 sold_out. remaining already excludes units promoted to
-// the waitlist (waitlist.Release keeps them held), so it is exactly what is on public sale.
-func CheckAvailable(lines []Line, tts map[string]events.TicketType, eventStart, now time.Time) error {
+// CheckOnSale is the first 409 step: every line must be on sale at now, else 409
+// sales_closed (all or nothing).
+func CheckOnSale(lines []Line, tts map[string]events.TicketType, eventStart, now time.Time) error {
 	for _, l := range lines {
 		if !SalesOpen(tts[l.TicketTypeID], eventStart, now) {
 			return apperr.New(apperr.SalesClosed, "tickets of this type are not on sale")
 		}
 	}
+	return nil
+}
+
+// CheckRemaining is the last 409 step, run on the LOCKED ticket types: every line needs at
+// most its ticket type's remaining, else 409 sold_out and nothing is held (all or nothing).
+// remaining already excludes units promoted to the waitlist (waitlist.Release keeps them
+// held), so it is exactly what is on public sale.
+func CheckRemaining(lines []Line, locked map[string]events.TicketType) error {
 	for _, l := range lines {
-		if tts[l.TicketTypeID].Remaining < l.Quantity {
+		if locked[l.TicketTypeID].Remaining < l.Quantity {
 			return apperr.New(apperr.SoldOut, "not enough tickets left")
 		}
 	}

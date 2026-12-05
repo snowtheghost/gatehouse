@@ -153,15 +153,22 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 // and returns the response to send: the new order's (201), or the stored response when
 // the same request with this key already succeeded. All in ONE transaction:
 //
-//  1. lock the event FOR SHARE (404 unless published), then its ticket types in ascending
-//     id order (the platform lock), so concurrent orders for a ticket type run one by one;
+//  1. lock the event row FOR SHARE (404 unless published). Every change to an event or its
+//     ticket types locks that row first (piece 3, event cancel), so names, prices, limits
+//     and sales windows cannot change until we commit; only the counters can;
 //  2. 400 unless every line is a ticket type of this event within its max_per_order;
 //  3. claim the key: a replay returns the stored response, another body is 409;
-//  4. 409 sales_closed / sold_out unless every line can be filled (all or nothing);
-//  5. insert the order and its items and hold the units (sold if the total is 0, with
-//     tickets issued and order.paid emitted), then store the response under the key.
+//  4. 409 sales_closed unless every line is on sale; insert the order row;
+//  5. the inventory, as late as possible so each ticket type stays locked only briefly
+//     when 50 buyers want it: lock the ticket types in ascending id order (the platform
+//     lock), 409 sold_out unless every line fits in remaining (all or nothing), then the
+//     items, the counters, and for a free order its tickets and order.paid;
+//  6. store the response under the key.
 //
-// Any error rolls everything back: nothing is held and the key stays unused (T12, T20).
+// Nothing that references a ticket type (items, tickets) is written before step 5: its
+// foreign key check would share-lock the ticket type row and deadlock against another
+// order's FOR UPDATE. Any error rolls everything back: nothing is held, nothing is
+// inserted and the key stays unused (T12, T20).
 func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, lines []Line) (status int, body []byte, err error) {
 	merged, err := MergeLines(lines)
 	if err != nil {
@@ -176,7 +183,7 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 		if err != nil {
 			return err
 		}
-		tts, err := s.lockTicketTypes(ctx, tx, eventID, merged)
+		tts, err := s.ticketTypes(ctx, tx, eventID, merged)
 		if err != nil {
 			return err
 		}
@@ -192,11 +199,20 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 			return nil
 		}
 		now := clock.Now()
-		if err := CheckAvailable(merged, tts, ev.StartsAt, now); err != nil {
+		if err := CheckOnSale(merged, tts, ev.StartsAt, now); err != nil {
 			return err
 		}
 		o := NewOrder(ids.New(ids.Order), ev.OrgID, ev.ID, buyerID, merged, tts, now, s.hold)
-		v, err := s.place(ctx, tx, o, now)
+		var paidAt *time.Time
+		if o.Status == Paid {
+			paidAt = &now
+		}
+		items := o.Items
+		if o, err = s.store.InsertOrder(ctx, tx, o, paidAt); err != nil {
+			return err
+		}
+		o.Items = items
+		v, err := s.fill(ctx, tx, o)
 		if err != nil {
 			return err
 		}
@@ -209,9 +225,29 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 	return status, body, err
 }
 
+// ticketTypes reads the lines' ticket types of eventID, by id, without locking them (the
+// caller holds the event row, so only their counters can change). A line whose ticket
+// type is not of this event is left out, and CheckLines answers 400 for it.
+func (s *Service) ticketTypes(ctx context.Context, tx db.Q, eventID string, lines []Line) (map[string]events.TicketType, error) {
+	out := make(map[string]events.TicketType, len(lines))
+	for _, l := range lines {
+		tt, err := s.events.TicketTypeInEvent(ctx, tx, eventID, l.TicketTypeID)
+		var ae *apperr.Error
+		if errors.As(err, &ae) && ae.Code == apperr.NotFound {
+			return out, nil // CheckLines refuses this line; nothing else to read
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[tt.ID] = tt
+	}
+	return out, nil
+}
+
 // lockTicketTypes locks the lines' ticket types (ascending id, the platform lock) and
-// returns those of eventID by id: a ticket type of another event is left out, so
-// CheckLines refuses it (400) and nothing ever touches its counters (T2, T20).
+// returns those of eventID by id, with fresh counters: another event's ticket type is
+// left out, so nothing ever touches its counters (T2, T20). Every lock in this package
+// goes through here.
 func (s *Service) lockTicketTypes(ctx context.Context, tx db.Q, eventID string, lines []Line) (map[string]events.TicketType, error) {
 	ttIDs := make([]string, len(lines))
 	for i, l := range lines {
@@ -230,23 +266,22 @@ func (s *Service) lockTicketTypes(ctx context.Context, tx db.Q, eventID string, 
 	return out, nil
 }
 
-// place stores a new order built by NewOrder, under the ticket type locks: its items, the
-// counters (held for a pending order, sold for a paid one) and, when it is paid, its
-// tickets and the order.paid webhook. The DB refuses sold + held > quantity (last line of
-// defence against overselling).
-func (s *Service) place(ctx context.Context, tx db.Q, o Order, now time.Time) (View, error) {
-	var paidAt *time.Time
-	if o.Status == Paid {
-		paidAt = &now
-	}
-	items := o.Items
-	o, err := s.store.InsertOrder(ctx, tx, o, paidAt)
+// fill takes a new order's units out of sale, under the ticket type locks: 409 sold_out
+// unless every line fits in remaining (all or nothing), then its items and counters (held
+// for a pending order, sold for a paid one) and, when it is paid (total 0), its tickets
+// and the order.paid webhook. The DB also refuses sold + held > quantity: the last line of
+// defence (T20).
+func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
+	lines := linesOf(o.Items)
+	locked, err := s.lockTicketTypes(ctx, tx, o.EventID, lines)
 	if err != nil {
 		return View{}, err
 	}
-	o.Items = items
+	if err := CheckRemaining(lines, locked); err != nil {
+		return View{}, err
+	}
 	tickets := []Ticket{}
-	for _, it := range items {
+	for _, it := range o.Items {
 		if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
 			return View{}, err
 		}

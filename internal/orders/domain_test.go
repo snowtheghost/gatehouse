@@ -107,8 +107,8 @@ func TestSalesOpen(t *testing.T) {
 	}
 }
 
-// All or nothing: one closed or short line fails the order; sales_closed is checked first.
-func TestCheckAvailable(t *testing.T) {
+// All or nothing: one closed or one short line fails the whole order.
+func TestCheckOnSaleAndRemaining(t *testing.T) {
 	now := time.Now()
 	start := now.Add(time.Hour)
 	tts := map[string]events.TicketType{
@@ -117,17 +117,20 @@ func TestCheckAvailable(t *testing.T) {
 		"tt_c": {ID: "tt_c", Remaining: 0, SalesEnd: at(now.Add(-time.Minute))},
 	}
 	cases := []struct {
-		lines []Line
-		want  string
+		lines          []Line
+		onSale, remain string
 	}{
-		{[]Line{{"tt_a", 5}, {"tt_b", 1}}, ""},
-		{[]Line{{"tt_a", 5}, {"tt_b", 2}}, apperr.SoldOut},
-		{[]Line{{"tt_a", 6}}, apperr.SoldOut},
-		{[]Line{{"tt_a", 1}, {"tt_c", 1}}, apperr.SalesClosed},
+		{[]Line{{"tt_a", 5}, {"tt_b", 1}}, "", ""},
+		{[]Line{{"tt_a", 5}, {"tt_b", 2}}, "", apperr.SoldOut},
+		{[]Line{{"tt_a", 6}}, "", apperr.SoldOut},
+		{[]Line{{"tt_a", 1}, {"tt_c", 1}}, apperr.SalesClosed, apperr.SoldOut},
 	}
 	for _, c := range cases {
-		if got := code(CheckAvailable(c.lines, tts, start, now)); got != c.want {
-			t.Errorf("%v: got %q want %q", c.lines, got, c.want)
+		if got := code(CheckOnSale(c.lines, tts, start, now)); got != c.onSale {
+			t.Errorf("on sale %v: got %q want %q", c.lines, got, c.onSale)
+		}
+		if got := code(CheckRemaining(c.lines, tts)); got != c.remain {
+			t.Errorf("remaining %v: got %q want %q", c.lines, got, c.remain)
 		}
 	}
 }
