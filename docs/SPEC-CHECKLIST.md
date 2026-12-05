@@ -7,27 +7,27 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 ## Runtime contract
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| C1 | `docker compose up` alone starts everything on `localhost:8080`, routes under `/api` | 1 | deploy | - |
-| C2 | `GET /api/health` is `200 {"status":"ok"}` within 60 s | 1 | 01 | - |
+| C1 | `docker compose up` alone starts everything on `localhost:8080`, routes under `/api` | 1 | deploy | green |
+| C2 | `GET /api/health` is `200 {"status":"ok"}` within 60 s | 1 | 01 | green |
 | C3 | Data survives `docker compose restart`; `down -v` resets | 1 | deploy | - |
-| C4 | Env defaults in `docker-compose.yml`: `ORDER_HOLD_SECONDS=600`, `WEBHOOK_RETRY_BASE_SECONDS=2`, `WEBHOOK_ALLOWED_HOSTS=` | 1 | deploy | - |
-| C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | - |
+| C4 | Env defaults in `docker-compose.yml`: `ORDER_HOLD_SECONDS=600`, `WEBHOOK_RETRY_BASE_SECONDS=2`, `WEBHOOK_ALLOWED_HOSTS=` | 1 | deploy | green |
+| C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | green |
 | C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | - |
 | C7 | Cross-tenant access is always 404 | 1, all | 03, 04, 06, 08 | - |
 | C8 | Pagination: default 50, max 100, over 100 treated as 100, under 1 is 400, unknown cursor is 400, `{items,next_cursor}`, oldest first | 1 | 01 | - |
 | C9 | Money in integer cents; timestamps UTC ISO 8601 with `Z`; opaque unguessable ids | 1 | 04, 05 | - |
-| C10 | Malformed input gives 4xx, never 500 or a crash | 1 | 01 | - |
+| C10 | Malformed input gives 4xx, never 500 or a crash | 1 | 01 | green |
 
 ## Auth, orgs, members
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| A1 | Register `201 {user, token}`; login `200 {user, token}`; logout `204`; `GET /api/me` `200 {user}` | 1 | 02 | - |
-| A2 | Password 10 to 1,024 chars, slow salted hash, never truncated | 1 | 02 | - |
-| A3 | Duplicate email `409 email_taken`, case-insensitive | 1 | 02 | - |
-| A4 | Login failure `401 unauthenticated`, same message whether the email exists | 1 | 02 | - |
-| A5 | Tokens expire after 24 h; a logged-out token is rejected | 1 | 02 | - |
-| A6 | More than 10 failed logins per email in 60 s gives `429 rate_limited`, even with the right password | 1 | 02 | - |
-| A7 | User objects never include hashes or tokens | 1 | 02 | - |
+| A1 | Register `201 {user, token}`; login `200 {user, token}`; logout `204`; `GET /api/me` `200 {user}` | 1 | 02 | green |
+| A2 | Password 10 to 1,024 chars, slow salted hash, never truncated | 1 | 02 | green |
+| A3 | Duplicate email `409 email_taken`, case-insensitive | 1 | 02 | green |
+| A4 | Login failure `401 unauthenticated`, same message whether the email exists | 1 | 02 | green |
+| A5 | Tokens expire after 24 h; a logged-out token is rejected | 1 | 02 | green |
+| A6 | More than 10 failed logins per email in 60 s gives `429 rate_limited`, even with the right password | 1 | 02 | green |
+| A7 | User objects never include hashes or tokens | 1 | 02 | green |
 | O1 | Create org `201 {org}`, creator becomes owner; list my orgs with my `role`; get org | 2 | 03 | - |
 | O2 | Slug: lowercase letters, digits, hyphens, 3 to 40, unique (`409 slug_taken`) | 2 | 03 | - |
 | O3 | Members list (any member); add, change role, remove (owner only; staff get 403; non-members 404) | 2 | 03 | - |

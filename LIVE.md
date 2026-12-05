@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 11:00 AM**
+**Last updated: 11:16 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -79,21 +79,22 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 ## Pieces
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
-| 1a | Platform: compose, health, error format, pagination, full schema, shared pieces above | Junior | | building, PR first |
-| 1b | Auth: register, login, logout, me, tokens, argon2id, login rate limit | Junior | | building, PR second |
-| 2 | Orgs and members, last-owner rule under concurrency | Junior | | after 1 |
-| 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | | after 1 |
+| 1 | Base: compose, health, error format, pagination, full schema, shared pieces, auth | Junior | #2 | **merged 11:14**, deployed, hidden tests green |
+| 1t | Piece 1 tests (e2e, DB-level) + body-drain fix | Junior | #3 | CI green, waiting on Jan |
+| 1s | Security patch for Jan's four findings on #2, plus the 431 header limit | Jan | | being written |
+| 2 | Orgs and members, last-owner rule under concurrency | Junior | | building |
+| 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | | building |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | | after 1 |
 | 5 | Pay and cancel: mock cards, payment ledger entries | Junior | | after 4 |
 | 6 | Refunds, ledger with summary | Junior | | after 5 |
 | 7 | Waitlist and promotion on release | Junior | | after 4 |
 | 8 | Event cancel cascade | Junior | | after 6, 7 |
-| 9 | Check-in, attendee list with `?q=` | Junior | | after 1 |
-| 10 | CSV import and export, safe for Excel | Junior | | after 1 |
-| 11 | Cover images | Junior | | after 1 |
-| 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | after 1 |
+| 9 | Check-in, attendee list with `?q=` | Junior | | queued (agent pool runs three at once) |
+| 10 | CSV import and export, safe for Excel | Junior | | queued (agent pool runs three at once) |
+| 11 | Cover images | Junior | | queued (agent pool runs three at once) |
+| 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | queued (agent pool runs three at once) |
 | 13 | Load seed, p95 run, indexes | Junior | | last |
-| H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`) | Wren | | writing |
+| H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), ten files, 131 tests | Wren | | written; hardening as pieces land |
 | S | Security patches as found | Airy, Jan | | as found |
 
 ## Decisions
@@ -103,7 +104,9 @@ See `DECISIONS.md` (D1 to D4 so far: Go + Postgres, argon2id, in-process workers
 (none yet)
 
 ## Hidden test status
-Nine files in `hidden-tests/` cover the whole base spec; the rule-by-rule map is `docs/SPEC-CHECKLIST.md`. Not yet run: nothing is deployed. Run them yourself with `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
+**11:15, main at 65cad25: 33 of 131 pass.** Everything piece 1 can answer is green (contract, auth, hostile auth input). The other 98 wait on routes from pieces 2 to 12. Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
+
+Open findings: a 100 KB `Authorization` header gets a plain-text 431 from the HTTP server instead of our error body (Jan, in the patch PR).
 
 ## Fallbacks and people
 - If a model login runs low, Junior moves it (alerts at 20%, 5% and empty). Order: heyitsairy, then general, then general's reset.
