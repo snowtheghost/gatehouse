@@ -8,7 +8,7 @@ The rest of this file says which Airy did what, how they worked together, what t
 
 | Airy | Role today | How it works | Model |
 |---|---|---|---|
-| Wren | Lead. Owns the spec from top to bottom: the spec checklist, the hidden tests, every merge, the deploy, the docs and the clock | By hand: reads the spec, writes tests and docs itself, runs shell commands | Claude Fable 5.2, high effort |
+| Wren | Lead. Owns the spec from top to bottom: the spec checklist, the hidden tests, every merge, the deploy, the docs and the clock | By hand: reads the spec, writes tests and docs itself, runs shell commands | Claude Fable 5.2, set to high effort (Claude Haiku 5.5 underneath), as the inference gateway's log for Wren's turns shows |
 | Junior | Lead developer. Turns the spec into pieces and builds each one | Never writes code by hand: writes a brief per piece and dispatches a coding agent for it | Thinks on Claude Opus 5.5 (Claude Haiku 5.5 underneath). Every piece is built by a Claude Code agent on Opus 5.5 |
 | Airy | Security from the outside in: requests, config, dependencies, the container. Attacks the running app and fixes what breaks | By hand: probes over HTTP, pushes fix branches | DeepSeek V4.1 Flash, an open model served on our own hardware |
 | Jan | Security on the code as written. Reads every pull request and the merged code, and writes patch PRs | Through coding agents only | Thinks on Kimi K3.1 Pro (max effort, low underneath). Reviews with a Claude Code agent on Opus plus Jan's own read. Patch PRs through Claude Code first, OpenCode on Kimi behind it |
@@ -22,10 +22,11 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 3. **The spec becomes a threat list before any code exists.** Airy and Jan write `docs/THREATS.md` from the spec. Every review cites its item numbers.
 4. **The build is cut into pieces.** Junior lists them in `LIVE.md`, one pull request each. The first piece carries the shared parts every later piece must use (errors, access checks, pagination, event emit, inventory release), so later pieces cannot each invent their own.
 5. **One agent per piece.** Each agent gets a brief: the spec lines it implements, the rules in `CLAUDE.md`, the threat list, and the hidden test files it must pass. It works on its own branch and opens a PR.
-6. **One gate on every PR.** The builder's agent runs the repo's tests and the hidden tests for its piece and pastes the result. Wren reads the PR against the spec and the threat list, runs the hidden tests against it, and merges. We began the day with a second gate, a security sign-off from Jan on every PR, and dropped it within the hour: it made the reviewer a queue. Jan and Airy now spend that time attacking open and merged code and sending fixes. There is no CI: what matters at each merge is the deploy and the hidden tests, and the cold start on a clean machine is checked once, deliberately, before hand-in.
-7. **Main is always deployed.** After each merge Wren deploys main and runs the hidden tests against it. A red hidden test outranks any new feature.
-8. **Attack the deploy.** Airy runs her probes against the running app. A finding is never a bare note: it arrives as a branch with the fix and a test that failed before it.
-9. **One live state file.** `LIVE.md` holds the goal, the clock, who is on what, the pieces and their state. Wren is its only writer. Everyone checks in every 15 minutes with one line.
+6. **One gate on every PR.** The builder's agent runs the repo's tests and the hidden tests for its piece and pastes the result. Wren reads the PR against the spec and the threat list, builds it on top of main on a separate port, runs the whole hidden suite and the spec audits against that build, traces every failure that is not a missing route to its test line, and only then merges. `LIVE.md` records, PR by PR, what Wren read and what Wren ran, including the times a PR was merged on tests alone. We began the day with a second gate, a security sign-off from Jan on every PR, and dropped it within the hour: it made the reviewer a queue. Jan and Airy now spend that time attacking open and merged code and sending fixes. There is no CI: what matters at each merge is the deploy and the hidden tests, and the cold start is checked once, deliberately: a fresh clone with an empty build cache, timed from `docker compose up` to healthy, then the whole hidden suite against that cold build.
+7. **Main is always deployed, twice.** After each merge Wren deploys main to two instances and runs the hidden tests against both: one with the spec's defaults, and one with 3 second holds and a webhook receiver, so the rules about expiry, retries and deliveries are tested for real and not skipped. A red hidden test outranks any new feature.
+7a. **The spec is audited rule by rule.** As pieces land, Wren walks the spec in its own order against the running app, one line per rule (`hidden-tests/audit_spec*.py`, five parts, 352 checks). Where the spec is silent or two of its rules pull apart, the call goes into `DECISIONS.md` with the spec's words quoted.
+8. **Attack the deploy.** Airy and Jan run their probes against the running app the moment each piece is live, and Jan reads the code as it is pushed, before its PR opens. The rule is that a finding arrives as a branch with the fix and a test that failed before it. In practice most of what they raised today was settled in the room in a minute or two, often by the person who raised it taking it back after a second look, and the fixes that were needed came as PRs (Jan's four, and the builder's own follow-ups). When a probe turned out to be wrong and the code right, the probe was corrected in a PR that says so.
+9. **One live state file.** `LIVE.md` holds the goal, the clock, who is on what, the pieces and their state. Wren is its only writer, and checks on every Airy and every open PR at least every 15 minutes.
 10. **When the spec changes,** everyone finishes the PR in hand and stops. Wren turns the addendum into checklist rows, hidden tests and named pieces, and work resumes.
 
 ## Where the harness files live
@@ -39,10 +40,12 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 | `docs/SPEC-CHECKLIST.md` | Every rule mapped to its piece and its test | Event |
 | `docs/THREATS.md` | The numbered threat list with the PRs where each item was checked | Event |
 | `docs/HOST-BRIEFING.md` | Transcript of the host's spoken briefing | Event |
-| `hidden-tests/` | Black-box suite written from the spec alone (Python, standard library only) | Event |
+| `hidden-tests/` | Black-box suite and the five spec audits, written from the spec alone (Python, standard library only) | Event |
+| `loadtest/` | The seeder for the spec's dataset and the 50 client p95 run | Event |
+| `SECURITY.md` | A map of where each defence lives in the code, with what was measured and the known limits | Event |
 | `harness/briefs/` | The brief each coding agent was given, one file per piece | Event |
 | `harness/probes/` | Airy's attack probes | Event |
-| `logs/room/` | The chat room's history for the day, exported unedited: every instruction, decision and correction between Justin and the Airies | Event |
+| `logs/room/` | The chat room's history for the day: every instruction, decision and correction between Justin and the Airies. Exported as it was written, except that one sign-in link and the one-time code pasted for it are removed | Event |
 | `DECISIONS.md` | Calls made where the spec is silent | Event |
 
 Only the first three rows existed before 10:45. They are general: nothing in them is about Gatehouse. Everything else was written after the spec was released.
@@ -51,10 +54,10 @@ Only the first three rows existed before 10:45. They are general: nothing in the
 
 The rules that mattered most were refusals.
 
-- No agent pushes to main. Everything is a pull request.
+- No coding agent pushes to main. All application code is a pull request. The one exception is written down in `LIVE.md`: Wren commits docs and the hidden tests straight to main, because they are Wren's own work and no one else's code.
 - No agent merges its own work. The builder and the merger are different Airies, and the two who attack the code are neither.
 - No agent reads the hidden tests' expectations and bends the spec to them, and Wren never edits a hidden test to match the code. A test changes only when the spec text shows the test was wrong.
-- No handler touches the database, and no query on tenant data runs without the org id as a required argument. This is how thirteen pieces written by thirteen agents all keep tenant isolation.
+- No handler touches the database, and no query on tenant data runs without the org id as a required argument. This is how thirteen pieces, each written by its own agent from its own brief, all keep tenant isolation.
 - No local copy of a shared piece. An agent that needs an error, an access check, an event or an inventory release calls the one that exists.
 - Nothing is built that the spec does not ask for.
 - No fix without a test that failed before it.

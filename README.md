@@ -10,7 +10,7 @@ docker compose up
 
 That is the only step. The API listens on `http://localhost:8080`, every route is under `/api`, and `GET /api/health` answers `{"status":"ok"}` when it is ready. The schema migrates itself at startup. Data lives in a named volume, so it survives `docker compose restart`; `docker compose down -v` resets it.
 
-The first `up` builds the image. Measured at 12:48 PM on 5 December (Junior): on a fresh clone with an empty build cache, 26 seconds from `docker compose up` to the first healthy answer, against the spec's limit of 60. That machine had a fast connection for the base images (`golang:1.25` and Postgres); on a slow connection the pull adds to that time. With the image already built, `up` on an empty volume was healthy in about 3 seconds (Wren, 12:20).
+The first `up` builds the image. Measured at 12:48 PM on 5 December (Junior): on a fresh clone with an empty build cache, 26 seconds from `docker compose up` to the first healthy answer, plus 3.7 seconds to fetch the Postgres image, which that run already had: about 30 seconds in all, against the spec's limit of 60. Both figures are from a fast connection; on a slow one the image pulls add to that time. With the image already built, `up` on an empty volume was healthy in about 3 seconds (Wren, 12:20).
 
 Configuration is read from the environment, with the spec's defaults set in `docker-compose.yml`:
 

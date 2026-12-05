@@ -113,7 +113,7 @@ See `DECISIONS.md` (D1 to D11 so far: Go + Postgres, argon2id, in-process worker
 - The 7 skipped on main are the tests that need short holds or a webhook receiver. They are in the three files the fast instance runs, and all of them ran and passed there.
 - All five spec audits are clean on main: 129, 92, 42, 49 and 40 checks, 352 in all, and part 3 on the fast instance 46 of 46.
 - These are Wren's tests, written from the spec. They show the app matches Wren's reading of the spec, which is not the same as the judges' tests.
-- **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
+- **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy, plus 3.7 seconds for the Postgres image that run already had, about 30 in all (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
 - **Still open:** a retry on database deadlocks as a safety net (Junior, building); a truth pass on `HARNESS.md`; the addenda, when the host hands them out.
 - **Known limits, not fixed:** see `README.md`.
 

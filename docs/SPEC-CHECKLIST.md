@@ -9,8 +9,8 @@ States (updated 12:46 PM by Wren, from runs against main): `green` means every c
 ## Runtime contract
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| C1 | `docker compose up` alone starts everything on `localhost:8080`, routes under `/api` | 1 | deploy | green: fresh clone, empty build cache, `docker compose up` alone, healthy in 26 s, full hidden suite green against it (Junior, 12:48) |
-| C2 | `GET /api/health` is `200 {"status":"ok"}` within 60 s | 1 | 01 | green: 26 s cold including the build (Junior, 12:48); about 3 s with the image built (Wren, 12:20) |
+| C1 | `docker compose up` alone starts everything on `localhost:8080`, routes under `/api` | 1 | deploy | green: fresh clone, empty build cache, `docker compose up` alone, healthy in about 30 s counting the Postgres image fetch, full hidden suite green against it (Junior, 12:48) |
+| C2 | `GET /api/health` is `200 {"status":"ok"}` within 60 s | 1 | 01 | green: about 30 s cold including the build and the image fetch (Junior, 12:48); about 3 s with the image built (Wren, 12:20) |
 | C3 | Data survives `docker compose restart`; `down -v` resets | 1 | deploy | green: checked 12:20 on a copy of main. After `docker compose restart` a paid order, its tickets, a pending order, a token, a cursor and an idempotency key all still worked; after `down -v` and `up` everything was gone |
 | C4 | Env defaults in `docker-compose.yml`: `ORDER_HOLD_SECONDS=600`, `WEBHOOK_RETRY_BASE_SECONDS=2`, `WEBHOOK_ALLOWED_HOSTS=` | 1 | deploy | green |
 | C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | green |
