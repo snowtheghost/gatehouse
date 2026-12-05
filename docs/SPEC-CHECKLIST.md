@@ -212,4 +212,4 @@ Full text: `docs/ADDENDUM-B.md`. Released to us at 1:45 PM. Hidden tests: `hidde
 | S2 | `README.md`: architecture, how to run tests, known limitations | Wren | started |
 | S3 | `HARNESS.md`: agent setup, where the harness files live, how to use it | Wren | started (written; needs a truth pass before hand-in) |
 | S4 | `DECISIONS.md` | Wren | started |
-| S5 | Link emailed to the host before 7:00 PM, Justin's name in the subject | Wren | - |
+| S5 | Link emailed to the host before 7:00 PM, Justin's name in the subject | Wren | sent after this file's last commit, so it is not recorded here |
