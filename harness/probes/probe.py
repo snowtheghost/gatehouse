@@ -2,7 +2,7 @@
 """Gatehouse security probes. Run against a live base URL. Reports PASS/FAIL per check."""
 import json, sys, time, urllib.request, urllib.error, threading, random, string
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.3.128:18080"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
 FAILS = []
 
 def req(method, path, body=None, token=None, headers=None, raw=None, timeout=10):

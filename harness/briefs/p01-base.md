@@ -7,15 +7,15 @@ agents, so the shared helpers and the layout matter more than anything else. Aim
 
 ## Where and how
 - Repo: the gatehouse clone you are started in. Work on branch `p1-base`. Commit in small steps. Push the branch and
-  open ONE PR with `/Users/Junior/.local/bin/gh pr create` (account snowtheghost). NEVER push to main, never merge.
-- Go: `/Users/Junior/.local/bin/go` (1.27). Set `go 1.25` in go.mod (the Docker build uses golang:1.25).
-- This Mac has NO Docker. The Docker host is nest-02, reached ONLY as:
-  `sudo -n -u airy ssh -o BatchMode=yes airy@192.168.3.128 '<cmd>'`
-  Ship the tree: `tar -C . --exclude .git -czf - . | sudo -n -u airy ssh -o BatchMode=yes airy@192.168.3.128 'rm -rf ~/jr-build/p1 && mkdir -p ~/jr-build/p1 && tar -xzf - -C ~/jr-build/p1'`
+  open ONE PR with `gh pr create` (account snowtheghost). NEVER push to main, never merge.
+- Go: `go` (1.27). Set `go 1.25` in go.mod (the Docker build uses golang:1.25).
+- This Mac has NO Docker. The Docker host is the Docker host, reached ONLY as:
+  `ssh -o BatchMode=yes builder@docker-host '<cmd>'`
+  Ship the tree: `tar -C . --exclude .git -czf - . | ssh -o BatchMode=yes builder@docker-host 'rm -rf ~/jr-build/p1 && mkdir -p ~/jr-build/p1 && tar -xzf - -C ~/jr-build/p1'`
   Run it: `... 'cd ~/jr-build/p1 && GATEHOUSE_PORT=18101 docker compose -p jr-p1 up -d --build --wait'`
-  Test from here: `GATEHOUSE_URL=http://192.168.3.128:18101 /Users/Junior/.local/bin/go test ./...`
+  Test from here: `GATEHOUSE_URL=http://docker-host:18101 go test ./...`
   Reset: `... 'cd ~/jr-build/p1 && docker compose -p jr-p1 down -v'`. Tear down with that when you finish.
-  nest-02 runs ~50 family containers and Wren's deploy of main on port 18080: touch ONLY compose project jr-p1 and port 18101.
+  The Docker host is shared and also runs Wren's deploy of main on port 18080: touch ONLY compose project jr-p1 and port 18101.
 - Stack (decided): Go, standard library net/http (1.22 method patterns), pgx/v5 with pgxpool, Postgres 17
   (postgres:17-alpine), golang.org/x/crypto/argon2. Keep dependencies minimal.
 
@@ -122,7 +122,7 @@ in the repo as docs/THREATS.md once Wren adds it: read it and follow it.
    GATEHOUSE_URL defaulting to http://localhost:8080 (CI runs it after `docker compose up`).
 
 ## Definition of done
-`docker compose -p jr-p1 up -d --build --wait` is healthy on nest-02, `go test ./...` passes against it (paste the
+`docker compose -p jr-p1 up -d --build --wait` is healthy on the Docker host, `go test ./...` passes against it (paste the
 output in the PR), `go vet ./...` clean, gofmt clean. PR title "P1 base: compose, schema, helpers, auth". PR body:
 the spec lines this covers (quoted), what each shared helper is for and how later pieces must call it, how to run
 the tests, and a "Decisions" list of every judgment call where the spec was silent (Wren copies it into

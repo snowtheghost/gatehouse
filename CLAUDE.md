@@ -19,7 +19,7 @@ This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by
 7. A security finding goes up as a PR with its fix, never as a bare public note.
 8. Save the brief you give each coding agent under `harness/briefs/`, in that piece's PR. The room's chat export under `logs/room/` is the record of the day.
 9. Resource limits stay on every service in compose (the box is shared).
-10. No secrets in the repo. Config through environment with safe defaults.
+10. No secrets in the repo. Config through environment with safe defaults. The repo goes public with its whole history: no machine addresses, host names, user names or home paths in any commit.
 
 ## Architecture rules (Justin: monolith, clean architecture, YAGNI, DDD, SOLID)
 11. One service, split by domain. Each domain keeps its rules free of SQL and HTTP, runs them from use cases inside one transaction, stores through a small interface, and exposes thin handlers. Dependencies point inward only.

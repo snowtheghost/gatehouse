@@ -1,4 +1,6 @@
 name: ci
+# Deliberately small: the two things a judge's machine does that nobody can check by hand.
+# Unit and end-to-end tests run where the code is written; the hidden tests run on every deploy of main.
 on:
   pull_request:
   push:
@@ -6,23 +8,21 @@ on:
 jobs:
   compose:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: cold start, exactly as a judge would
+      - name: cold docker compose up, healthy within 60 s
         run: |
           test -f docker-compose.yml || { echo "no docker-compose.yml yet"; exit 0; }
           start=$(date +%s)
           docker compose up -d
           echo "compose up returned after $(( $(date +%s) - start ))s"
-          ok=0
           for i in $(seq 1 60); do
-            if [ "$(curl -s -m 2 http://localhost:8080/api/health)" = '{"status":"ok"}' ]; then ok=1; break; fi
+            [ "$(curl -s -m 2 http://localhost:8080/api/health)" = '{"status":"ok"}' ] && { echo "healthy $(( $(date +%s) - start ))s after the start of compose up"; exit 0; }
             sleep 1
           done
-          echo "health after $(( $(date +%s) - start ))s from the start of compose up (limit 60 s after up)"
-          [ "$ok" = 1 ] || { echo "NOT HEALTHY within 60 s of compose up"; docker compose ps; exit 1; }
-      - name: data survives a restart
+          echo "NOT HEALTHY within 60 s of compose up"; docker compose ps; docker compose logs --no-color | tail -100; exit 1
+      - name: data survives docker compose restart
         run: |
           test -f docker-compose.yml || exit 0
           mail="ci-$(date +%s)@example.com"
@@ -35,13 +35,3 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
             -d "{\"email\":\"$mail\",\"password\":\"correct horse battery\"}")
           echo "login after restart: $code"; [ "$code" = 200 ]
-      - name: repo tests
-        run: |
-          if [ -x ./scripts/test.sh ]; then ./scripts/test.sh; else echo "no scripts/test.sh yet"; fi
-      - name: hidden tests (report only while pieces are still landing)
-        run: |
-          test -f docker-compose.yml || exit 0
-          cd hidden-tests && RECEIVER_HOST=none python3 run.py 2>&1 | grep -E "^(FAIL|ERROR|HIDDEN)" | cut -c1-160 || true
-      - name: logs on failure
-        if: failure()
-        run: docker compose logs --no-color | tail -200

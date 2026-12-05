@@ -63,9 +63,10 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 8. When an addendum lands: finish the PR in hand, stop, and within five minutes Wren posts it here as named pieces.
 9. Save each agent brief under `harness/briefs/` in its piece's PR, and probes under `harness/probes/`. No per-agent session logs: Justin's export of the room is the record (`logs/room/`).
 10. Before hand-in Airy reads the README cold, as a stranger.
+11. This repo goes public with its whole history. Nothing about our machines goes into a commit: no addresses, host names, user names or home paths. Briefs are cleaned before they are committed, not after.
 
 ## Architecture (Justin's rules: monolith, clean architecture, YAGNI, DDD, SOLID)
-- One Go service plus Postgres 16. Schema migrates at startup, so `up` is the only step.
+- One Go service plus Postgres 17. Schema migrates at startup, so `up` is the only step.
 - Split by domain: identity, orgs, events, orders, payments and ledger, waitlist, check-in, attendees, media, webhooks.
 - Inside each domain: rules with no SQL or HTTP in them; use cases that run them in one transaction; Postgres storage behind a small interface; thin HTTP handlers. Dependencies point inward only.
 - Nothing is built that the spec doesn't ask for.
@@ -110,4 +111,4 @@ Open findings: a 100 KB `Authorization` header gets a plain-text 431 from the HT
 
 ## Fallbacks and people
 - If a model login runs low, Junior moves it (alerts at 20%, 5% and empty). Order: heyitsairy, then general, then general's reset.
-- The app is deployed on our own box (nest-02). Port 18080: merged main, spec defaults (load runs and probes aim here). Port 18081: the same main with `ORDER_HOLD_SECONDS=3` and fast webhook retries, for timing tests. Port 18082: the PR Wren is checking before merge.
+- The app is deployed on our own box. Port 18080: merged main, spec defaults (load runs and probes aim here). Port 18081: the same main with `ORDER_HOLD_SECONDS=3` and fast webhook retries, for timing tests. Port 18082: the PR Wren is checking before merge.
