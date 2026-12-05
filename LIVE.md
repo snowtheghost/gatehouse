@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:19 PM**
+**Last updated: 12:27 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -90,30 +90,30 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | #11 | **merged 11:34**, deployed; 48 of 52 of its hidden tests passed on its own port before merge, the 4 misses were cancel and order routes |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | #17 | **merged 12:02**, deployed. Wren built it on main and ran the full suite first, and read its SQL, create path and order rules against the spec. Airy's oversell probe passed on main at 12:03 (20 buyers, 5 seats, 5 orders) |
 | 5 | Pay and cancel: mock cards, payment ledger entries | Junior | #18 | **merged 12:15**, deployed 12:16. Wren built it on main and ran the full suite and both audits first, and read the pay, cancel and card code against the spec. Airy's probe: 30 pays of one order at once charged once |
-| 6 | Refunds, ledger with summary | Junior | | building since 11:58 (refunds and ledger) |
+| 6 | Refunds, ledger with summary | Junior | #19 | **merged 12:22**, deployed 12:23. Wren built it on main and ran the full suite and three audits first, and read the refund and ledger code against the spec. Jan's 15 checks on main passed at 12:25 |
 | 7 | Waitlist and promotion on release | Junior | #15 | **merged 11:47**; its hidden tests need orders (piece 4) |
 | 8 | Event cancel cascade | Junior |  | building since 12:14 (event cancel), from the pay branch |
 | 9 | Check-in, attendee list with `?q=` | Junior | #10 | **merged 11:47**; built and run together with #14 and #15 on main before merge; its hidden tests need orders (piece 4) |
 | 10 | CSV import and export, safe for Excel | Junior | #12 | **merged 11:52**, built and run on main first; import limits and bad-request tests green, the rest need orders |
 | 11 | Cover images | Junior | #9, #13 | **merged 11:30**, D7 fix merged 11:38; all 5 cover tests green on main |
 | 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | #14 | **merged 11:47**; registration tests green on main; delivery tests need orders (piece 4) |
-| 13 | Load seed, p95 run, indexes | Junior | | building since 12:02 (load test, started early so slow queries show up early) |
+| 13 | Load seed, p95 run, indexes | Junior | #20 | **merged 12:25** (tooling only, no app code; Wren checked it builds). Junior measured every named route under 90 ms p95; the worst case for order creation, all 50 clients on one ticket type, swung 290 to 545 ms. A narrow fix is being tried (see D10 when it lands). Wren is re-measuring on a copy of main |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), eleven files, 139 tests | Wren | | written; hardening as pieces land |
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D8 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (D1 to D9 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 (none yet)
 
 ## Hidden test status
-**12:16, main at 50998e6: 142 planned, 142 run, 111 passed, 24 failed, 7 skipped, 0 blocked.** Pieces 1 to 5, 7 (join and leave, promotion on cancel and expiry), 9, 10, 11 are green where they do not need refunds.
+**12:24, main at 2799240: 142 planned, 142 run, 128 passed, 7 failed, 7 skipped, 0 blocked.** On the fast instance (short holds, webhook receiver): 48 run, 44 passed, 4 failed.
 
-- **No known wrong answer from code that exists.** 20 failures say "route not found" outright. The other 4 were traced one by one to the test line: each calls the ledger, refunds or event cancel, and Wren checked that those three routes answer "route not found".
-- Everything that remains waits on piece 6 (refunds and ledger) and piece 8 (event cancel).
-- The 7 skipped are timing and webhook-delivery tests that only run on the fast instance.
-- **Known limit, not fixed:** a header value holding a DEL character gets a plain-text 400 from Go's server before our code runs (found by Junior, confirmed by Airy and Wren). See `SECURITY.md`.
+- **Every failure left is event cancel (piece 8), the last piece.** On main: 6 say "route not found" and 1 cancels an event and then expects orders on it to be refused. On the fast instance: 2 "route not found", the same order test, and a webhook test that waits for `event.cancelled`.
+- **No known wrong answer from code that exists.**
+- The 7 skipped on main are the timing and webhook-delivery tests, which run on the fast instance.
+- **Known limit, not fixed:** a header value holding a DEL character gets a plain-text 400 from Go's server before our code runs. See `SECURITY.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
 - Part 1, `hidden-tests/audit_spec.py` (runtime contract, pagination, auth, orgs and members, events and ticket types, covers): 129 checks, 128 pass on main at 11:59. The one miss is the event cancel route, not built yet. It found D8.
