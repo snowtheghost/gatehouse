@@ -120,3 +120,42 @@ func TestP10ExportAccess(t *testing.T) {
 		t.Fatalf("staff export of an empty event: %d %q", r.Status, r.Body)
 	}
 }
+
+// T5 after leading whitespace: a cell is judged by its first character after leading
+// whitespace, so " =HYPERLINK(...)" in a ticket type name or a holder name is guarded too.
+func TestP10ExportGuardsFormulaAfterLeadingWhitespace(t *testing.T) {
+	base := p10Base(t)
+	w := p10NewWorld(t, base, 10)
+	names := []string{` =HYPERLINK("http://x","y")`, "\t+1+1", " @SUM(1)"}
+	r := p10Rand()
+	for i, n := range names {
+		// The holder gets the ticket type's name: psql variables carry only plain values.
+		tt := p10AddTicketType(t, w, n, 10)
+		p10SQL(t, `
+INSERT INTO tickets (id, code, org_id, event_id, ticket_type_id, holder_email, holder_name, price_cents)
+SELECT 'tkt_p10ws' || :'i' || :'r', 'WSCODE' || :'i' || :'r', :'org', :'ev', id, 'ws' || :'i' || '@example.com', name, 0
+FROM ticket_types WHERE id = :'tt';`,
+			"i", fmt.Sprint(i), "r", r, "org", w.orgID, "ev", w.eventID, "tt", tt)
+	}
+	res := p10Do(t, "GET", w.exportURL(), w.tok, "", nil)
+	if res.Status != 200 {
+		t.Fatalf("export: %d %s", res.Status, res.Body)
+	}
+	recs, err := csv.NewReader(strings.NewReader(string(res.Body))).ReadAll()
+	if err != nil {
+		t.Fatalf("export is not CSV: %v\n%s", err, res.Body)
+	}
+	got := map[string][]string{}
+	for _, rec := range recs[1:] {
+		got[rec[1]] = rec
+	}
+	for i, n := range names {
+		rec, ok := got[fmt.Sprintf("ws%d@example.com", i)]
+		if !ok {
+			t.Fatalf("no row for ws%d@example.com:\n%s", i, res.Body)
+		}
+		if rec[2] != "'"+n || rec[3] != "'"+n {
+			t.Errorf("name %q, ticket_type %q: want both %q", rec[2], rec[3], "'"+n)
+		}
+	}
+}

@@ -334,6 +334,7 @@ func TestWebhookPrivateAddressesRefused(t *testing.T) {
 		"http://metadata.google.internal/computeMetadata/v1/", "http://0.0.0.0/h", "http://224.0.0.1/h",
 		"http://[::1]/h", "http://[::]/h", "http://[fd00::1]/h", "http://[fd00:ec2::254]/h", "http://[fe80::1]/h",
 		"http://[ff02::1]/h", "http://[::ffff:127.0.0.1]/h", "http://[::ffff:a9fe:a9fe]/h",
+		"http://[fec0::1]/h", "http://[::ffff:0:7f00:1]/h", "http://[2001::1]/h",
 		"http://2130706433/h", "http://0x7f.0.0.1/h", "http://127.1/h", "http://017700000001/h",
 		"https://db:5432/", "http://app:8080/api/health",
 	} {
