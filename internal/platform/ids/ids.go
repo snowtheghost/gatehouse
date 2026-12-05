@@ -21,6 +21,7 @@ const (
 	Webhook   = "wh"
 	WebhookEv = "whe"
 	Delivery  = "dlv"
+	Promo     = "prm" // Addendum B
 )
 
 // New returns prefix + "_" + 26 lowercase base32 characters (128 random bits).

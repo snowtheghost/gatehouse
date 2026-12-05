@@ -28,6 +28,11 @@ var statusByCode = map[string]int{
 	apperr.TransferClosed: 409, apperr.TransferLimitReached: 409, // Addendum B, transfers
 	apperr.PayloadTooLarge: 413,
 	apperr.RateLimited:     429,
+
+	// Addendum B, promo codes (piece B2)
+	apperr.InvalidPromoCode: 400,
+	apperr.PromoCodeTaken:   409, apperr.PromoCodeExhausted: 409, apperr.PromoCodeAlreadyUsed: 409,
+	apperr.MaxRedemptionsBelowUsed: 409,
 }
 
 // StatusFor maps a spec error code to its HTTP status (500 for an unknown code).

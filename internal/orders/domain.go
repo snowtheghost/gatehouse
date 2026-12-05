@@ -171,6 +171,25 @@ func CheckLines(eventID string, lines []Line, tts map[string]events.TicketType) 
 	return nil
 }
 
+// CanonicalCode is the promo code as it counts for idempotency: upper case (D25: save10
+// and SAVE10 are one body), nil for none (absent or null).
+func CanonicalCode(code *string) *string {
+	if code == nil {
+		return nil
+	}
+	up := strings.ToUpper(*code)
+	return &up
+}
+
+// lineTypes is the ticket type ids of lines.
+func lineTypes(lines []Line) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.TicketTypeID
+	}
+	return out
+}
+
 // SalesOpen reports whether tt is on sale at now: from sales_start (if set) until sales_end
 // (if set), and never once the event has started.
 func SalesOpen(tt events.TicketType, eventStart, now time.Time) bool {
