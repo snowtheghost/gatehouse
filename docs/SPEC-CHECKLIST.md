@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 12:46 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 12:52 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -120,8 +120,8 @@ States (updated 12:46 PM by Wren, from runs against main): `green` means every c
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
 | N1 | p95 under 500 ms with 50 clients on public event list and detail, order detail, org order list, attendee list, ledger, order creation; org with 100 events, 10,000 tickets, 5,000 ledger entries | 13 | Junior's load run | green on our machine: the spec's dataset, 50 clients, 60 s, every named route p95 under 90 ms (Wren, 12:25). Worst case for order creation, all 50 clients on one ticket type: 138 and 127 ms after D11 (Wren, 12:37). The judges' machine may differ |
-| N2 | No secrets in logs or in responses where they don't belong | all | review | - |
-| N3 | No hardcoded credentials; config from compose environment | 1 | review | - |
+| N2 | No secrets in logs or in responses where they don't belong | all | review | green on what was checked (Wren, 12:51): a session token, a password, a wrong password, a webhook secret, a ticket code and both test card numbers each appear 0 times in the app log and the database log on main. In a full database dump the tokens and passwords appear 0 times (stored hashed); the webhook secret and the ticket code are stored as they are, because the app must sign with one and show the holder the other |
+| N3 | No hardcoded credentials; config from compose environment | 1 | review | part: no credential literal in the Go code (searched); config comes from the compose environment. `docker-compose.yml` carries a default database password so `up` needs no setup, listed in the README's known limitations |
 
 ## Hand-in
 | # | Item | Owner | State |
