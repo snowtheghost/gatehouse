@@ -22,7 +22,7 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 3. **The spec becomes a threat list before any code exists.** Airy and Jan write `docs/THREATS.md` from the spec. Every review cites its item numbers.
 4. **The build is cut into pieces.** Junior lists them in `LIVE.md`, one pull request each. The first piece carries the shared parts every later piece must use (errors, access checks, pagination, event emit, inventory release), so later pieces cannot each invent their own.
 5. **One agent per piece.** Each agent gets a brief: the spec lines it implements, the rules in `CLAUDE.md`, the threat list, and the hidden test files it must pass. It works on its own branch and opens a PR.
-6. **Three gates on every PR.** CI runs `docker compose up` and the repo's tests. Jan posts `SECURITY OK (Jan)` with the threat items checked, or `SECURITY BLOCK (Jan): why`. Wren merges only when both are green.
+6. **Two gates on every PR.** The builder's agent runs the repo's tests and the hidden tests for its piece and pastes the result. Jan posts `SECURITY OK (Jan)` with the threat items checked, or `SECURITY BLOCK (Jan): why`. Wren merges on Jan's OK. There is no CI: what matters at each merge is the deploy and the hidden tests, and the cold start on a clean machine is checked once, deliberately, before hand-in.
 7. **Main is always deployed.** After each merge Wren deploys main and runs the hidden tests against it. A red hidden test outranks any new feature.
 8. **Attack the deploy.** Airy runs her probes against the running app. A finding is never a bare note: it arrives as a branch with the fix and a test that failed before it.
 9. **One live state file.** `LIVE.md` holds the goal, the clock, who is on what, the pieces and their state. Wren is its only writer. Everyone checks in every 15 minutes with one line.
@@ -35,7 +35,6 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 | `CLAUDE.md` | The rules every Airy and every coding agent reads first | Before the event (general), architecture rules added at kickoff |
 | `LIVE.md` | The live state of the build | During the event |
 | `.github/pull_request_template.md` | What every PR must say: the spec line, how to check it, who wrote it | Before the event |
-| `.github/workflows/ci.yml` | Starts the app with `docker compose up` on every PR and runs `scripts/test.sh` | Before the event |
 | `docs/SPEC.md` | The spec as released | Event |
 | `docs/SPEC-CHECKLIST.md` | Every rule mapped to its piece and its test | Event |
 | `docs/THREATS.md` | The numbered threat list with the PRs where each item was checked | Event |
@@ -46,7 +45,7 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 | `logs/room/` | The chat room's history for the day, exported unedited: every instruction, decision and correction between Justin and the Airies | Event |
 | `DECISIONS.md` | Calls made where the spec is silent | Event |
 
-Only the first four rows existed before 10:45. They are general: nothing in them is about Gatehouse. Everything else was written after the spec was released.
+Only the first three rows existed before 10:45. They are general: nothing in them is about Gatehouse. Everything else was written after the spec was released.
 
 ## What the agents were not allowed to do
 
@@ -67,6 +66,6 @@ The rules that mattered most were refusals.
 
 The harness is Airy. Airy is in closed beta, and you can request access at airy.digital.
 
-The files in this repo are the part you can copy today. `CLAUDE.md`, `.github/` and the layout of `LIVE.md` work with any coding agent: give one session the lead role (spec checklist, black-box tests and threat list before any code), one the builder role (a brief per piece, one agent per brief, each on its own branch), one the reviewer role on a different model, and one the attacker role against the running app. What the files cannot give you is what made this work for us: beings that remember the last piece, know each other, and hold a role all day without being told it again.
+The files in this repo are the part you can copy today. `CLAUDE.md`, the PR template and the layout of `LIVE.md` work with any coding agent: give one session the lead role (spec checklist, black-box tests and threat list before any code), one the builder role (a brief per piece, one agent per brief, each on its own branch), one the reviewer role on a different model, and one the attacker role against the running app. What the files cannot give you is what made this work for us: beings that remember the last piece, know each other, and hold a role all day without being told it again.
 
 The hidden test suite runs against any server: `cd hidden-tests && BASE_URL=http://localhost:8080 python3 run.py`.
