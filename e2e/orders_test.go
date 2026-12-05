@@ -69,7 +69,7 @@ func TestOrderCreateNeedsAuthAndPublishedEvent(t *testing.T) {
 	expectErr(t, ordPost(t, base, btok, draft, ordKey(), ordItems(dtt, 1)), 404, "not_found")
 	expectErr(t, ordPost(t, base, w.owner, draft, ordKey(), ordItems(dtt, 1)), 404, "not_found") // not even the owner
 
-	ordSQL(t, `UPDATE events SET status = 'cancelled' WHERE id = $1`, w.eventID)
+	evSQL(t, `UPDATE events SET status = 'cancelled' WHERE id = $1`, w.eventID)
 	expectErr(t, ordPost(t, base, btok, w.eventID, ordKey(), body), 404, "not_found")
 }
 
@@ -209,7 +209,7 @@ func TestOrderFreeIsPaidWithTickets(t *testing.T) {
 	if n := ordSQLInt(t, `SELECT count(*) FROM ledger WHERE order_id = $1`, o["id"].(string)); n != 0 {
 		t.Fatalf("ledger rows %d", n)
 	}
-	if s := ordSQL(t, `SELECT sold || ',' || held FROM ticket_types WHERE id = $1`, w.ttID); s != "2,0" {
+	if s := evSQL(t, `SELECT sold || ',' || held FROM ticket_types WHERE id = $1`, w.ttID); s != "2,0" {
 		t.Fatalf("sold,held = %s", s)
 	}
 }
@@ -219,16 +219,16 @@ func TestOrderFreeEmitsOrderPaidWithoutCodes(t *testing.T) {
 	base := baseURL(t)
 	w := ordNewWorld(t, base, map[string]any{"price_cents": 0})
 	hook := "wh_e2e" + strings.ToLower(ordKey()[4:])
-	ordSQL(t, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES ($1, $2, 'http://example.com/h', ARRAY['order.paid'], 's')`, hook, w.orgID)
+	evSQL(t, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES ($1, $2, 'http://example.com/h', ARRAY['order.paid'], 's')`, hook, w.orgID)
 	_, _, btok := newUser(t, base)
 	o, _ := ordCreated(t, ordPost(t, base, btok, w.eventID, ordKey(), ordItems(w.ttID, 1)))
-	payload := ordSQL(t, `SELECT convert_from(payload, 'UTF8') FROM webhook_events WHERE webhook_id = $1 AND type = 'order.paid'`, hook)
+	payload := evSQL(t, `SELECT convert_from(payload, 'UTF8') FROM webhook_events WHERE webhook_id = $1 AND type = 'order.paid'`, hook)
 	if !strings.Contains(payload, o["id"].(string)) || strings.Contains(payload, `"code"`) || strings.Count(payload, `"type":"order.paid"`) != 1 {
 		t.Fatalf("outbox payload %s", payload)
 	}
 	// a pending (paid-for) order emits nothing at creation
 	p := ordNewWorld(t, base, nil)
-	ordSQL(t, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES ($1, $2, 'http://example.com/h', ARRAY['order.paid'], 's')`, hook+"p", p.orgID)
+	evSQL(t, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES ($1, $2, 'http://example.com/h', ARRAY['order.paid'], 's')`, hook+"p", p.orgID)
 	ordCreated(t, ordPost(t, base, btok, p.eventID, ordKey(), ordItems(p.ttID, 1)))
 	if n := ordSQLInt(t, `SELECT count(*) FROM webhook_events WHERE webhook_id = $1`, hook+"p"); n != 0 {
 		t.Fatalf("pending order emitted %d", n)

@@ -1,19 +1,17 @@
 package e2e
 
 // Helpers for the order tests (piece 4). Prefixed "ord" so they never clash with other
-// pieces' helpers in this package. Events and ticket types are set up through the API.
+// pieces' helpers in this package. Events and ticket types are set up through the API;
+// direct SQL (evSQL, piece 3) only for what no merged route can do or show.
 
 import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,45 +197,10 @@ func ordParallel(n int, f func(i int) (resp, error)) ([]resp, []error) {
 	return rs, errs
 }
 
-// ordSQLGate bounds concurrent psql sessions (each may be an ssh connection).
-var ordSQLGate = make(chan struct{}, 4)
-
-// ordSafe is the only shape of value ordSQL accepts: ids.
-var ordSafe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
-
-// ordSQL runs sql on the app's database through GATEHOUSE_E2E_PSQL, a shell command that
-// pipes stdin to psql (e.g. `docker compose exec -T db psql -U gatehouse -d gatehouse
-// -qtA -v ON_ERROR_STOP=1`). Test-only, for what no merged route can do or show yet (a
-// cancelled event, a waitlist entry, outbox and ledger rows). Skips the test when unset.
-// Each $n in sql becomes args[n-1] as a quoted literal. psql over a pipe has no bind
-// parameters, so this is safe only because every arg must match ordSafe (no quotes, no
-// spaces): anything else fails the test before it reaches the database.
-func ordSQL(t *testing.T, sql string, args ...string) string {
-	t.Helper()
-	cmd := os.Getenv("GATEHOUSE_E2E_PSQL")
-	if cmd == "" {
-		t.Skip("GATEHOUSE_E2E_PSQL not set: this test needs direct database access")
-	}
-	for i := len(args); i >= 1; i-- { // from the highest so $1 never eats the start of $10
-		if !ordSafe.MatchString(args[i-1]) {
-			t.Fatalf("ordSQL: unsafe value %q", args[i-1])
-		}
-		sql = strings.ReplaceAll(sql, fmt.Sprintf("$%d", i), "'"+args[i-1]+"'")
-	}
-	ordSQLGate <- struct{}{}
-	defer func() { <-ordSQLGate }()
-	c := exec.Command("sh", "-c", cmd)
-	c.Stdin = strings.NewReader(sql)
-	out, err := c.CombinedOutput()
-	if err != nil {
-		t.Fatalf("psql: %v: %s", err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
+// ordSQLInt runs a one-number query through piece 3's evSQL (GATEHOUSE_E2E_PSQL).
 func ordSQLInt(t *testing.T, sql string, args ...string) int {
 	t.Helper()
-	out := ordSQL(t, sql, args...)
+	out := evSQL(t, sql, args...)
 	n, err := strconv.Atoi(out)
 	if err != nil {
 		t.Fatalf("psql: not a number: %q", out)
