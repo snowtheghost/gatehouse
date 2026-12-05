@@ -239,6 +239,20 @@ class BuyingSeats(Case):
         self.assertEqual((o["subtotal_cents"], o["discount_cents"], o["fees_cents"], o["tax_cents"], o["total_cents"]), (2000, 1000, 200, 120, 1320))
 
 
+    def test_a_taken_seat_outranks_a_used_up_code(self):
+        """D24: seat_unavailable comes before the two promo 409s."""
+        w = hall(["A1", "A2"])
+        self.ok(call("POST", "/api/orgs/%s/events/%s/promo-codes" % (w["org"]["id"], w["event"]["id"]), w["otok"],
+                     {"code": "ONE-USE", "discount_type": "percent", "discount_value": 10, "max_redemptions": 1}), 201)
+        _, a = register()
+        _, b = register()
+        self.assertEqual(sit(a, w, ["A1"], promo_code="ONE-USE").status, 201)      # a holds A1 and the only redemption
+        self.err(sit(b, w, ["A1"], promo_code="ONE-USE"), 409, "seat_unavailable")  # both are true: the seat answers
+        self.err(sit(a, w, ["A1"], promo_code="ONE-USE"), 409, "seat_unavailable")
+        self.err(sit(b, w, ["A2"], promo_code="ONE-USE"), 409, "promo_code_exhausted")
+        self.assertEqual(statuses(w), {"A1": "held", "A2": "available"})
+
+
 class SeatsElsewhere(Case):
     def test_tickets_checkin_attendees_and_export_show_the_seat(self):
         w = hall(["A1", "B-2"])

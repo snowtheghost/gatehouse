@@ -341,6 +341,37 @@ class Using(Case):
         self.assertEqual(len(items_of(call("GET", "/api/me/orders", a))), 1)
 
 
+class Replays(Case):
+    """Base spec: "The same key with the same body returns the original response with the same status code." (D43)"""
+
+    def test_a_replay_returns_the_original_whatever_changed_since(self):
+        w = shop()
+        p = make_promo(w, "REPLAYED")
+        _, a = register()
+        key = str(uuid.uuid4())
+        body = {"items": [{"ticket_type_id": w["tt"]["id"], "quantity": 3}], "promo_code": "REPLAYED"}
+        send = lambda: call("POST", "/api/events/%s/orders" % w["event"]["id"], a, body, {"Idempotency-Key": key})
+        first = send()
+        self.assertEqual(first.status, 201, first)
+        oid = first.json["order"]["id"]
+        # the code is switched off
+        self.ok(call("PATCH", promos(w, "/" + p["id"]), w["otok"], {"active": False}))
+        r = send()
+        self.assertEqual((r.status, r.json["order"]["id"], r.json["order"]["discount_cents"]), (201, oid, 300), r)
+        # max_per_order drops below the order
+        self.ok(call("PATCH", "/api/orgs/%s/events/%s/ticket-types/%s" % (w["org"]["id"], w["event"]["id"], w["tt"]["id"]), w["otok"], {"max_per_order": 1}))
+        r = send()
+        self.assertEqual((r.status, r.json["order"]["id"]), (201, oid), r)
+        # the event is cancelled
+        self.ok(call("POST", "/api/orgs/%s/events/%s/cancel" % (w["org"]["id"], w["event"]["id"]), w["otok"]))
+        r = send()
+        self.assertEqual((r.status, r.json["order"]["id"]), (201, oid), r)
+        self.assertEqual(len(items_of(call("GET", "/api/me/orders", a))), 1)
+        # a new request with a new key meets today's rules
+        fresh = call("POST", "/api/events/%s/orders" % w["event"]["id"], a, body, {"Idempotency-Key": str(uuid.uuid4())})
+        self.assertIn(fresh.status, (400, 409), fresh)
+
+
 class Rush(Case):
     def test_max_redemptions_is_never_exceeded(self):
         w = shop(quantity=100)
