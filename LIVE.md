@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 1:04 PM**
+**Last updated: 1:12 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -123,7 +123,8 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 - All five spec audits are clean on main: 129, 92, 42, 49 and 40 checks, 352 in all, and part 3 on the fast instance 46 of 46.
 - These are Wren's tests, written from the spec. They show the app matches Wren's reading of the spec, which is not the same as the judges' tests.
 - **Cold start (Junior, 12:48):** fresh clone from GitHub, empty build cache, 26 seconds from `docker compose up` to healthy, plus 3.7 seconds for the Postgres image that run already had, about 30 in all (limit 60), then the full hidden suite against that cold build: 135 passed, 0 failed, 7 skipped. The base images came over a fast connection; a slow one adds to it.
-- **Still open:** a retry on database deadlocks as a safety net (Junior, building); a truth pass on `HARNESS.md`; the addenda, when the host hands them out.
+- **Deadlock safety net (#24, merged 1:09):** a transaction that Postgres aborts with a deadlock or a serialization failure runs again, three tries at most. The webhook sender is the one exception and stays single-try, because it sends inside its transaction. Wren read it, built it on main, and ran the suite, the five audits and the cancel race against it first.
+- **Now:** addendum A (teams), see Addenda below.
 - **Known limits, not fixed:** see `README.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
