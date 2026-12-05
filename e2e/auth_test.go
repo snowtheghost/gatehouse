@@ -140,6 +140,41 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
+// D5: "more than 10" failures. Exactly 10 failures do not lock the account; the 11th does.
+func failLogins(t *testing.T, base, email string, n int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		expectErr(t, login(t, base, email, "wrong-password-1"), 401, "unauthenticated")
+	}
+}
+
+func TestLoginTenFailuresThenRightPasswordSucceeds(t *testing.T) {
+	base := baseURL(t)
+	email := uniqEmail()
+	register(t, base, email)
+	failLogins(t, base, email, 10)
+	if r := login(t, base, email, password); r.Status != 200 {
+		t.Fatalf("right password after 10 failures: %d %s", r.Status, r.Body)
+	}
+}
+
+func TestLoginEleventhFailureIs429(t *testing.T) {
+	base := baseURL(t)
+	email := uniqEmail()
+	register(t, base, email)
+	failLogins(t, base, email, 10)
+	expectErr(t, login(t, base, email, "wrong-password-1"), 429, "rate_limited")
+}
+
+func TestLoginElevenFailuresThenRightPasswordIs429(t *testing.T) {
+	base := baseURL(t)
+	email := uniqEmail()
+	register(t, base, email)
+	failLogins(t, base, email, 10)
+	expectErr(t, login(t, base, email, "wrong-password-1"), 429, "rate_limited")
+	expectErr(t, login(t, base, email, password), 429, "rate_limited")
+}
+
 func TestLoginRateLimitAppliesToUnknownEmails(t *testing.T) {
 	base := baseURL(t)
 	email := uniqEmail()
