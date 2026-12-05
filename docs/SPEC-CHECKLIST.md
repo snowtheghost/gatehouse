@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 2:15 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 2:21 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -155,21 +155,21 @@ Full text: `docs/ADDENDUM-B.md`. Released to us at 1:45 PM. Hidden tests: `hidde
 
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| TB1 | `POST /promo-codes` owner, staff: `201 {promo_code}`; `code` 4 to 32 letters, digits, hyphens, returned upper case, unique in the event without case, else `409 promo_code_taken` | B2 | 14 | - |
-| TB2 | `discount_type` `percent` or `amount`; `discount_value` integer, 1 to 100 for percent, at least 1 for amount; `max_redemptions` optional integer of at least 1, null unlimited; `active` defaults true | B2 | 14 | - |
-| TB3 | `ticket_type_ids` optional list of this event's ticket types; omitted or empty means all; another event's ticket type 400 | B2 | 14 | - |
-| TB4 | `starts_at`, `ends_at` optional UTC; `ends_at` after `starts_at`. Responses include `id`, `redemptions`, `created_at` | B2 | 14 | - |
-| TB5 | `GET /promo-codes` paginated; `PATCH` changes only `max_redemptions`, `ends_at`, `active`, any other field 400; lowering below `redemptions` is `409 max_redemptions_below_used`; no delete | B2 | 14 | - |
-| TB6 | Order create takes an optional `promo_code`. Unknown for this event, inactive, outside its window, or applying to no ticket type in the order: `400 invalid_promo_code`, the same message for all four | B2 | 14 | - |
-| TB7 | Reached `max_redemptions`: `409 promo_code_exhausted`. Same user again while their first order is pending or was paid: `409 promo_code_already_used` | B2 | 14 | - |
-| TB8 | One redemption per order, counted from creation; released when the order expires or is cancelled before payment; a refund never releases it | B2 | 14 (fast) | - |
-| TB9 | `max_redemptions` never exceeded and no user redeems twice when many orders arrive at once | B2 | 14 | - |
-| TB10 | The promo code is part of the idempotency body: same key with a different code, or a code where there was none, is `409 idempotency_conflict`; a replay is not another redemption | B2 | 14 | - |
-| TB11 | Waitlist promotions never use promo codes | B2 | 14 | - |
-| TB12 | Promo routes follow addendum A: 404 for staff in teams on events they do not cover | B2 | 14 | - |
+| TB1 | `POST /promo-codes` owner, staff: `201 {promo_code}`; `code` 4 to 32 letters, digits, hyphens, returned upper case, unique in the event without case, else `409 promo_code_taken` | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB2 | `discount_type` `percent` or `amount`; `discount_value` integer, 1 to 100 for percent, at least 1 for amount; `max_redemptions` optional integer of at least 1, null unlimited; `active` defaults true | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB3 | `ticket_type_ids` optional list of this event's ticket types; omitted or empty means all; another event's ticket type 400 | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB4 | `starts_at`, `ends_at` optional UTC; `ends_at` after `starts_at`. Responses include `id`, `redemptions`, `created_at` | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB5 | `GET /promo-codes` paginated; `PATCH` changes only `max_redemptions`, `ends_at`, `active`, any other field 400; lowering below `redemptions` is `409 max_redemptions_below_used`; no delete | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB6 | Order create takes an optional `promo_code`. Unknown for this event, inactive, outside its window, or applying to no ticket type in the order: `400 invalid_promo_code`, the same message for all four | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB7 | Reached `max_redemptions`: `409 promo_code_exhausted`. Same user again while their first order is pending or was paid: `409 promo_code_already_used` | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB8 | One redemption per order, counted from creation; released when the order expires or is cancelled before payment; a refund never releases it | B2 | 14 (fast) | green on main b4f44ab (Wren, 2:21) |
+| TB9 | `max_redemptions` never exceeded and no user redeems twice when many orders arrive at once | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB10 | The promo code is part of the idempotency body: same key with a different code, or a code where there was none, is `409 idempotency_conflict`; a replay is not another redemption | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB11 | Waitlist promotions never use promo codes | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
+| TB12 | Promo routes follow addendum A: 404 for staff in teams on events they do not cover | B2 | 14 | green on main b4f44ab (Wren, 2:21) |
 | TB13 | Ticket type `fee_cents` 0 to 100,000,000, default 0, on create and PATCH; event `tax_rate_bps` 0 to 2,500, default 0, on create and PATCH; both on public responses | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
 | TB14 | Each ticket stores `price_paid_cents` (price minus promo discount), `fee_cents`, `tax_cents` = (price paid + fee) x bps / 10,000 rounded to the nearest cent, halves up | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
-| TB15 | Promo discount per ticket: `floor(price x value / 100)` for percent, `min(value, price)` for amount, only on eligible ticket types, never on fees | B1, B2 | 14, 15 | - |
+| TB15 | Promo discount per ticket: `floor(price x value / 100)` for percent, `min(value, price)` for amount, only on eligible ticket types, never on fees | B1, B2 | 14, 15 | green on main b4f44ab (Wren, 2:21) |
 | TB16 | Orders return `subtotal_cents`, `discount_cents`, `fees_cents`, `tax_cents`, `total_cents` (= subtotal - discount + fees + tax), each the sum over tickets | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
 | TB17 | An order is free only when its total is 0; price 0 with a fee is not free | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
 | TB18 | Changing a price, a fee or the tax rate never changes existing orders | B1 | 15 | green on main 54d9655 (Wren, 2:13) |

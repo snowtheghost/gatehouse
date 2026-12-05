@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 2:15 PM**
+**Last updated: 2:21 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -121,7 +121,7 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
 | B1 | Fees and tax: `fee_cents`, `tax_rate_bps`, per-ticket pricing at order create (tax in whole cents, halves up), order totals, free only at total 0, refunds keep the fee and event cancel returns it, `refunded_cents`, ledger payment as the total, fees and tax in the summary, CSV tickets at zero. Owns the ONE pricing step in order create that the promo plugs into | Junior | #36 | **merged 2:11**, deployed 2:12. Wren built the exact commit on main first: 15 of 15 fee and tax tests and every base test. On main after: 184 pass, 0 fail, five audits clean (audits 4 and 5 were Wren's to fix: they compared the summary to the old three keys). Read: the pricing step, the refund amounts, the migration |
-| B2 | Promo codes: the three routes, the code on order create, redemptions counted at create and released on expiry or cancel, never on refund, the code in the idempotency body | Junior | | building since 1:54, rebases on B1 |
+| B2 | Promo codes: the three routes, the code on order create, redemptions counted at create and released on expiry or cancel, never on refund, the code in the idempotency body | Junior | #38 | **merged 2:21**. Built on main both ways first: 204 pass, 0 fail on defaults, five audits and the cancel race clean; all 20 promo tests on the fast build, the two rush tests and the expiry release included. Read: the promo SQL (org id on every query, the redemption insert, the release) |
 | B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | | building since 1:54, rebases on B1 |
 | B4 | Transfers: both ticket routes, the new code, the 3-transfer limit, the current holder, codes hidden from the buyer after a transfer, the webhook | Junior | #37 | **merged 2:15**. Built on main both ways first: 184 pass on defaults; on the fast build 13 of 15 transfer tests pass, the three races and the real webhook delivery included; the other 2 wait on B3's `seat` key. Read: the holder check, the move, the buyer's view |
 | HB | Hidden tests for B from the addendum text alone (`test_14` promo 20, `test_15` fees and tax 15, `test_16` seats 16, `test_17` transfers 15) | Wren | | **written and on main at 2:00**, 66 tests. Not yet run against any B route, since none exists; expect some of my own mistakes on the first run. Two base tests were changed where B changes the contract (the ledger summary gains two keys, the export gains a column), and the base suite still passes on main |
