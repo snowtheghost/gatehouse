@@ -18,15 +18,19 @@ type LedgerEntry struct {
 }
 
 // LedgerSummary covers the whole org, whatever page is returned; for a lead, every entry of
-// the events they lead (Addendum A), the same entries the pages list.
+// the events they lead (Addendum A), the same entries the pages list. FeesCents and TaxCents
+// are the fees and tax charged and not refunded, over the tickets of those same events (D28).
 type LedgerSummary struct {
 	GrossCents    int64 `json:"gross_cents"`
 	RefundedCents int64 `json:"refunded_cents"`
 	NetCents      int64 `json:"net_cents"`
+	FeesCents     int64 `json:"fees_cents"`
+	TaxCents      int64 `json:"tax_cents"`
 }
 
-// NewLedgerSummary: gross is the sum of all payment entries, refunded the sum of all refund
-// entries, net = gross - refunded.
-func NewLedgerSummary(gross, refunded int64) LedgerSummary {
-	return LedgerSummary{GrossCents: gross, RefundedCents: refunded, NetCents: gross - refunded}
+// NewLedgerSummary: gross is the sum of all payment entries (each is its order's total, so
+// the total of every order ever paid), refunded the sum of all refund entries (each is the
+// sum of its void tickets' refunded_cents), net = gross - refunded.
+func NewLedgerSummary(gross, refunded, fees, tax int64) LedgerSummary {
+	return LedgerSummary{GrossCents: gross, RefundedCents: refunded, NetCents: gross - refunded, FeesCents: fees, TaxCents: tax}
 }

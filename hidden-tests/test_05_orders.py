@@ -3,7 +3,7 @@ import os
 import time
 import unittest
 import uuid
-from gh import (Case, call, register, make_org, add_member, make_event, make_tt, publish, items_of, email, world,
+from gh import (three, Case, call, register, make_org, add_member, make_event, make_tt, publish, items_of, email, world,
                 order, buy, GOOD_CARD, DECLINE_CARD)
 
 HOLD = int(os.environ.get("ORDER_HOLD_SECONDS", "600"))
@@ -108,7 +108,7 @@ class Create(Case):
         self.assertEqual(len(j["tickets"]), 2)
         led = self.ok(call("GET", "/api/orgs/%s/ledger" % w["org"]["id"], w["otok"]))
         self.assertEqual(led["items"], [])
-        self.assertEqual(led["summary"], {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0})
+        self.assertEqual(three(led["summary"]), {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0})
 
 
 class Idempotency(Case):
@@ -191,7 +191,7 @@ class PayCancelView(Case):
         self.assertEqual(len(led["items"]), 1)
         self.assertEqual(led["items"][0]["type"], "payment")
         self.assertEqual(led["items"][0]["amount_cents"], 4500)
-        self.assertEqual(led["summary"], {"gross_cents": 4500, "refunded_cents": 0, "net_cents": 4500})
+        self.assertEqual(three(led["summary"]), {"gross_cents": 4500, "refunded_cents": 0, "net_cents": 4500})
         # paying twice never charges twice
         self.err(call("POST", "/api/orders/%s/pay" % oid, btok, {"card_number": GOOD_CARD}), 409, "invalid_order_state")
         led = self.ok(call("GET", "/api/orgs/%s/ledger" % w["org"]["id"], w["otok"]))

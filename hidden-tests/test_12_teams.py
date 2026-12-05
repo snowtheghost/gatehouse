@@ -17,7 +17,7 @@ Events: e_none (no team), e_tor, e_mus, e_spo, e_mtl. Each is published, with on
 import threading
 import unittest
 import uuid
-from gh import Case, call, register, make_org, add_member, make_event, make_tt, publish, order, items_of, email, multipart, GOOD_CARD
+from gh import three, Case, call, register, make_org, add_member, make_event, make_tt, publish, order, items_of, email, multipart, GOOD_CARD
 
 
 def teams_path(org, tail=""):
@@ -695,10 +695,10 @@ class Leads(Case):
         led = call("GET", path, t.lead_tor_tok)
         self.assertEqual(led.status, 200, led)
         self.assertEqual(sorted(x["order_id"] for x in led.json["items"]), sorted(e["order"]["id"] for e in (t.e_tor, t.e_mus, t.e_spo)))
-        self.assertEqual(led.json["summary"], {"gross_cents": 1400, "refunded_cents": 0, "net_cents": 1400})
+        self.assertEqual(three(led.json["summary"]), {"gross_cents": 1400, "refunded_cents": 0, "net_cents": 1400})
         led = call("GET", path, t.lead_mus_tok).json
         self.assertEqual([x["order_id"] for x in led["items"]], [t.e_mus["order"]["id"]])   # not the no-team event: nobody leads it
-        self.assertEqual(led["summary"], {"gross_cents": 400, "refunded_cents": 0, "net_cents": 400})
+        self.assertEqual(three(led["summary"]), {"gross_cents": 400, "refunded_cents": 0, "net_cents": 400})
         for tok in (t.mem_mus_tok, t.mem_spo_tok, t.free_tok):
             self.err(call("GET", path, tok), 403, "forbidden")
 
@@ -717,10 +717,9 @@ class Leads(Case):
         self.assertEqual(r.status, 201, r)
         self.assertEqual(call("GET", "/api/orders/" + t.e_mus["order"]["id"], t.btok).json["order"]["status"], "refunded")
         led = call("GET", "/api/orgs/%s/ledger" % t.org["id"], t.lead_mus_tok).json
-        self.assertEqual(led["summary"], {"gross_cents": 400, "refunded_cents": 400, "net_cents": 0})
+        self.assertEqual(three(led["summary"]), {"gross_cents": 400, "refunded_cents": 400, "net_cents": 0})
         self.assertEqual(sorted(x["type"] for x in led["items"]), ["payment", "refund"])
-        self.assertEqual(call("GET", "/api/orgs/%s/ledger" % t.org["id"], t.otok).json["summary"],
-                         {"gross_cents": 3100, "refunded_cents": 1200, "net_cents": 1900})
+        self.assertEqual(three(call("GET", "/api/orgs/%s/ledger" % t.org["id"], t.otok).json["summary"]), {"gross_cents": 3100, "refunded_cents": 1200, "net_cents": 1900})
 
     def test_webhooks_belong_to_the_lead(self):
         t = Tree()

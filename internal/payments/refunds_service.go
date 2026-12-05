@@ -132,7 +132,8 @@ func (s *Refunds) LedgerScope(ctx context.Context, orgID, userID string, role ht
 //  5. lock the named tickets of this order (ascending id), then 400 unless every one is
 //     this order's, 409 already_refunded for a void one, 409 ticket_checked_in for a
 //     checked-in one: every ticket is checked before anything changes;
-//  6. refundTickets: void, release, ledger entry, order status, order.refunded.
+//  6. refundTickets, keeping the fees (FeesKept: each ticket gets price_paid + tax back):
+//     void, release, ledger entry, order status, order.refunded.
 func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Order, key string, ticketIDs []string) (status int, body []byte, err error) {
 	orderID := o.ID
 	requested := CanonicalTicketIDs(ticketIDs)
@@ -177,7 +178,7 @@ func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Ord
 		if err := CheckTickets(requested, tickets); err != nil {
 			return err
 		}
-		v, err := s.refundTickets(ctx, tx, orgID, orderID, tickets)
+		v, err := s.refundTickets(ctx, tx, orgID, orderID, tickets, FeesKept)
 		if err != nil {
 			return err
 		}
@@ -192,9 +193,10 @@ func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Ord
 
 // RefundAllTickets is for event cancel (piece 8), inside the caller's transaction tx: if
 // orderID (orgID's) is paid or partially_refunded, it refunds every ticket of it that is
-// not void yet, checked-in ones included, exactly as a refund does (one refund ledger
-// entry for their prices, tickets void, inventory released, order refunded, order.refunded
-// fired). For any other order it does nothing. It locks the order, then its tickets, then
+// not void yet, checked-in ones included, as a refund does but WITH the fees (FeesReturned:
+// "Cancelling an event refunds everything paid, fees included"): one refund ledger entry for
+// price_paid + fee + tax of each, tickets void, inventory released, order refunded,
+// order.refunded fired. For any other order it does nothing. It locks the order, then its tickets, then
 // their ticket types; event cancel calls it after locking every order and every ticket type
 // of the event (see events.Cancels.cancel), so those locks are re-locks and never wait.
 func (s *Refunds) RefundAllTickets(ctx context.Context, tx db.Q, orgID, orderID string) error {
@@ -212,15 +214,16 @@ func (s *Refunds) RefundAllTickets(ctx context.Context, tx db.Q, orgID, orderID 
 	if err != nil || len(tickets) == 0 {
 		return err
 	}
-	_, err = s.refundTickets(ctx, tx, orgID, orderID, tickets)
+	_, err = s.refundTickets(ctx, tx, orgID, orderID, tickets, FeesReturned)
 	return err
 }
 
 // refundTickets refunds tickets (checked, not void, LOCKED, of orderID whose row is locked)
-// inside tx: the refund row, the tickets void, their units released through Release
-// (waitlist first) under the ticket type locks, ONE refund ledger entry for the sum of their
-// prices (a new row; nothing is ever updated, T3), the order's new status, order.refunded.
-func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID string, tickets []RefundTicket) (RefundView, error) {
+// inside tx, paying back each one RefundFor(t, returnFee): the refund row, the tickets void
+// with their refunded_cents, their units released through Release (waitlist first) under
+// the ticket type locks, ONE refund ledger entry for the sum (a new row; nothing is ever
+// updated, T3), the order's new status, order.refunded.
+func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID string, tickets []RefundTicket, returnFee bool) (RefundView, error) {
 	o, err := s.orders.OrderInOrg(ctx, tx, orgID, orderID)
 	if err != nil {
 		return RefundView{}, err
@@ -234,15 +237,16 @@ func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID str
 	if err != nil {
 		return RefundView{}, err
 	}
-	r := Refund{ID: ids.New(ids.Refund), OrderID: o.ID, AmountCents: RefundAmount(tickets), TicketIDs: make([]string, len(tickets))}
+	refunded, amount := RefundAmounts(tickets, returnFee) // refunded[i] is tickets[i]'s refunded_cents
+	ticketIDs := make([]string, len(tickets))
 	for i, t := range tickets {
-		r.TicketIDs[i] = t.ID
+		ticketIDs[i] = t.ID
 	}
-	slices.Sort(r.TicketIDs)
+	r := Refund{ID: ids.New(ids.Refund), OrderID: o.ID, AmountCents: amount, TicketIDs: slices.Sorted(slices.Values(ticketIDs))}
 	if r, err = s.store.InsertRefund(ctx, tx, orgID, r); err != nil {
 		return RefundView{}, err
 	}
-	voided, err := s.store.VoidTickets(ctx, tx, orgID, o.ID, r.ID, r.TicketIDs)
+	voided, err := s.store.VoidTickets(ctx, tx, orgID, o.ID, r.ID, ticketIDs, refunded)
 	if err != nil {
 		return RefundView{}, err
 	}
@@ -277,6 +281,6 @@ func (s *Refunds) Ledger(ctx context.Context, orgID string, sc teams.Scope, afte
 	if err != nil {
 		return nil, LedgerSummary{}, err
 	}
-	gross, refunded, err := s.store.LedgerSums(ctx, s.pool, orgID, sc.LeadsAll(), sc.LedIDs())
-	return entries, NewLedgerSummary(gross, refunded), err
+	gross, refunded, fees, tax, err := s.store.LedgerSums(ctx, s.pool, orgID, sc.LeadsAll(), sc.LedIDs())
+	return entries, NewLedgerSummary(gross, refunded, fees, tax), err
 }

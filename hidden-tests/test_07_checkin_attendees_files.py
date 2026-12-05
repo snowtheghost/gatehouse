@@ -154,15 +154,17 @@ class CsvExport(Case):
         self.assertEqual(r.status, 200, r)
         self.assertIn("text/csv", r.headers.get("Content-Type", ""))
         rows = list(csv.reader(io.StringIO(r.raw.decode("utf-8"))))
-        self.assertEqual(rows[0], ["ticket_id", "email", "name", "ticket_type", "status", "checked_in_at"])
+        # the base columns; addendum B adds "seat" after ticket_type, which test_16 checks
+        self.assertEqual([c for c in rows[0] if c != "seat"], ["ticket_id", "email", "name", "ticket_type", "status", "checked_in_at"])
+        st, at = rows[0].index("status"), rows[0].index("checked_in_at")
         self.assertEqual(len(rows), 6)
         for row in rows[1:]:
             for cell in row:
                 self.assertFalse(cell[:1] in ("=", "+", "-", "@", "\t", "\r"), "formula cell: %r" % cell)
-        statuses = sorted(row[4] for row in rows[1:])
+        statuses = sorted(row[st] for row in rows[1:])
         self.assertEqual(statuses.count("checked_in"), 1)
-        checked = [row for row in rows[1:] if row[4] == "checked_in"][0]
-        self.assertTrue(checked[5].endswith("Z"))
+        checked = [row for row in rows[1:] if row[st] == "checked_in"][0]
+        self.assertTrue(checked[at].endswith("Z"))
         self.assertNotIn(tickets[0]["code"], r.raw.decode("utf-8"))
         _, xtok = register()
         self.err(call("GET", ev(w, "/attendees.csv"), xtok), 404, "not_found")

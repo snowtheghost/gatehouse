@@ -3,7 +3,7 @@ import os
 import time
 import unittest
 import uuid
-from gh import (Case, call, register, add_member, make_tt, items_of, email, world, order, buy, GOOD_CARD)
+from gh import (three, Case, call, register, add_member, make_tt, items_of, email, world, order, buy, GOOD_CARD)
 
 HOLD = int(os.environ.get("ORDER_HOLD_SECONDS", "600"))
 
@@ -48,7 +48,7 @@ class Refunds(Case):
         led = ledger(w)
         self.assertEqual([e["type"] for e in led["items"]], ["payment", "refund", "refund"])
         self.assertEqual([e["amount_cents"] for e in led["items"]], [3000, 1000, 2000])
-        self.assertEqual(led["summary"], {"gross_cents": 3000, "refunded_cents": 3000, "net_cents": 0})
+        self.assertEqual(three(led["summary"]), {"gross_cents": 3000, "refunded_cents": 3000, "net_cents": 0})
         self.err(refund(w["otok"], w, o["id"], ids[:1]), 409)  # order is refunded now: invalid_order_state or already_refunded
 
     def test_refund_errors_are_all_or_nothing(self):
@@ -91,7 +91,7 @@ class Refunds(Case):
         b = refund(w["otok"], w, o["id"], [tickets[0]["id"]], key)
         self.assertEqual((a.status, b.status), (201, 201), (a, b))
         self.assertEqual(a.json, b.json)
-        self.assertEqual(ledger(w)["summary"], {"gross_cents": 1400, "refunded_cents": 700, "net_cents": 700})
+        self.assertEqual(three(ledger(w)["summary"]), {"gross_cents": 1400, "refunded_cents": 700, "net_cents": 700})
         self.err(refund(w["otok"], w, o["id"], [tickets[1]["id"]], key), 409, "idempotency_conflict")
 
     def test_only_owner_refunds_and_sees_ledger(self):
@@ -123,7 +123,7 @@ class Refunds(Case):
         r = call("GET", "/api/orgs/%s/ledger?limit=2" % w["org"]["id"], w["otok"])
         j = self.ok(r)
         self.assertEqual(len(j["items"]), 2)
-        self.assertEqual(j["summary"], {"gross_cents": 300, "refunded_cents": 0, "net_cents": 300})
+        self.assertEqual(three(j["summary"]), {"gross_cents": 300, "refunded_cents": 0, "net_cents": 300})
         j2 = self.ok(call("GET", "/api/orgs/%s/ledger?limit=2&cursor=%s" % (w["org"]["id"], j["next_cursor"]), w["otok"]))
         self.assertEqual(len(j2["items"]), 1)
         self.assertEqual(j2["summary"]["gross_cents"], 300)
@@ -258,7 +258,7 @@ class CancelEvent(Case):
         got = self.ok(call("GET", "/api/orders/%s" % partly["id"], b3))
         self.assertEqual(got["order"]["status"], "refunded")
         led = ledger(w)
-        self.assertEqual(led["summary"], {"gross_cents": 4000, "refunded_cents": 4000, "net_cents": 0})
+        self.assertEqual(three(led["summary"]), {"gross_cents": 4000, "refunded_cents": 4000, "net_cents": 0})
         self.err(call("POST", "/api/orders/%s/pay" % pending["id"], b2, {"card_number": GOOD_CARD}), 409, "invalid_order_state")
         self.err(call("POST", "/api/orgs/%s/events/%s/check-in" % (w["org"]["id"], w["event"]["id"]), w["otok"],
                       {"code": paid_t[1]["code"]}), 409, "ticket_void")

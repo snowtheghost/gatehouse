@@ -15,12 +15,13 @@ type PG struct{}
 
 // orderCols and ticketCols are constant column lists concatenated into queries; every value
 // in every query goes through a $n parameter.
-const orderCols = `o.seq, o.id, o.event_id, o.user_id, o.org_id, o.status, o.total_cents, o.expires_at, o.card_last4, o.created_at`
+const orderCols = `o.seq, o.id, o.event_id, o.user_id, o.org_id, o.status, o.subtotal_cents, o.discount_cents,
+	o.fees_cents, o.tax_cents, o.total_cents, o.expires_at, o.card_last4, o.created_at`
 
 func scanOrder(row pgx.Row, extra ...any) (Order, error) {
 	var o Order
-	err := row.Scan(append([]any{&o.Seq, &o.ID, &o.EventID, &o.UserID, &o.OrgID, &o.Status, &o.TotalCents,
-		&o.ExpiresAt, &o.CardLast4, &o.CreatedAt}, extra...)...)
+	err := row.Scan(append([]any{&o.Seq, &o.ID, &o.EventID, &o.UserID, &o.OrgID, &o.Status, &o.SubtotalCents, &o.DiscountCents,
+		&o.FeesCents, &o.TaxCents, &o.TotalCents, &o.ExpiresAt, &o.CardLast4, &o.CreatedAt}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, errNoRows
 	}
@@ -28,12 +29,12 @@ func scanOrder(row pgx.Row, extra ...any) (Order, error) {
 }
 
 const ticketCols = `t.seq, t.id, t.order_id, t.event_id, t.ticket_type_id, t.holder_email, t.holder_name, t.code,
-	t.status, t.price_cents, t.checked_in_at, t.created_at`
+	t.status, t.price_cents, t.fee_cents, t.tax_cents, t.refunded_cents, t.checked_in_at, t.transfer_count, t.created_at`
 
 func scanTicket(row pgx.Row) (Ticket, error) {
 	var t Ticket
 	err := row.Scan(&t.Seq, &t.ID, &t.OrderID, &t.EventID, &t.TicketTypeID, &t.HolderEmail, &t.HolderName, &t.Code,
-		&t.Status, &t.PriceCents, &t.CheckedInAt, &t.CreatedAt)
+		&t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents, &t.RefundedCents, &t.CheckedInAt, &t.TransferCount, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, errNoRows
 	}
@@ -57,16 +58,22 @@ func (PG) OrderVisibleTo(ctx context.Context, q db.Q, userID, orderID string) (O
 	return o, a, err
 }
 
+// itemCols is a constant column list concatenated into queries.
+const itemCols = `ticket_type_id, quantity, unit_price_cents, unit_price_paid_cents, unit_fee_cents, unit_tax_cents`
+
+func scanItem(row pgx.Row, extra ...any) (Item, error) {
+	var it Item
+	err := row.Scan(append(extra, &it.TicketTypeID, &it.Quantity, &it.UnitPriceCents, &it.UnitPricePaidCents,
+		&it.UnitFeeCents, &it.UnitTaxCents)...)
+	return it, err
+}
+
 func (PG) Items(ctx context.Context, q db.Q, orderID string) ([]Item, error) {
-	rows, err := q.Query(ctx, `SELECT ticket_type_id, quantity, unit_price_cents FROM order_items
-		WHERE order_id = $1 ORDER BY seq`, orderID)
+	rows, err := q.Query(ctx, `SELECT `+itemCols+` FROM order_items WHERE order_id = $1 ORDER BY seq`, orderID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) {
-		var it Item
-		return it, r.Scan(&it.TicketTypeID, &it.Quantity, &it.UnitPriceCents)
-	})
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Item, error) { return scanItem(r) })
 }
 
 func (PG) TicketInOrder(ctx context.Context, q db.Q, orderID, ticketID string) (Ticket, error) {
@@ -75,23 +82,28 @@ func (PG) TicketInOrder(ctx context.Context, q db.Q, orderID, ticketID string) (
 }
 
 func (PG) InsertOrder(ctx context.Context, q db.Q, o Order, paidAt *time.Time) (Order, error) {
-	return scanOrder(q.QueryRow(ctx, `INSERT INTO orders AS o (id, org_id, event_id, user_id, status, total_cents, expires_at, paid_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+orderCols,
-		o.ID, o.OrgID, o.EventID, o.UserID, o.Status, o.TotalCents, o.ExpiresAt, paidAt))
+	return scanOrder(q.QueryRow(ctx, `INSERT INTO orders AS o (id, org_id, event_id, user_id, status, subtotal_cents,
+			discount_cents, fees_cents, tax_cents, total_cents, expires_at, paid_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING `+orderCols,
+		o.ID, o.OrgID, o.EventID, o.UserID, o.Status, o.SubtotalCents, o.DiscountCents, o.FeesCents, o.TaxCents, o.TotalCents,
+		o.ExpiresAt, paidAt))
 }
 
 func (PG) InsertItem(ctx context.Context, q db.Q, orderID string, it Item) error {
-	_, err := q.Exec(ctx, `INSERT INTO order_items (order_id, ticket_type_id, quantity, unit_price_cents)
-		VALUES ($1, $2, $3, $4)`, orderID, it.TicketTypeID, it.Quantity, it.UnitPriceCents)
+	_, err := q.Exec(ctx, `INSERT INTO order_items (order_id, `+itemCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		orderID, it.TicketTypeID, it.Quantity, it.UnitPriceCents, it.UnitPricePaidCents, it.UnitFeeCents, it.UnitTaxCents)
 	return err
 }
 
+// IssueTickets copies the line's captured prices onto each ticket (Addendum B: priced when
+// the order was created, never changed afterwards).
 func (PG) IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids []string) ([]Ticket, error) {
 	rows, err := q.Query(ctx, `INSERT INTO tickets AS t (id, code, org_id, event_id, ticket_type_id, order_id,
-			holder_email, holder_name, price_cents)
-		SELECT x.id, x.code, $1, $2, $3, $4, u.email, u.name, $6
+			holder_email, holder_name, price_cents, fee_cents, tax_cents)
+		SELECT x.id, x.code, $1, $2, $3, $4, u.email, u.name, $6, $9, $10
 		FROM unnest($7::text[], $8::text[]) AS x(id, code) JOIN users u ON u.id = $5
-		RETURNING `+ticketCols, o.OrgID, o.EventID, it.TicketTypeID, o.ID, o.UserID, it.UnitPriceCents, ids, codes)
+		RETURNING `+ticketCols, o.OrgID, o.EventID, it.TicketTypeID, o.ID, o.UserID, it.UnitPricePaidCents, ids, codes,
+		it.UnitFeeCents, it.UnitTaxCents)
 	if err != nil {
 		return nil, err
 	}
@@ -111,8 +123,8 @@ func (PG) CommitAsync(ctx context.Context, q db.Q) error {
 // always taken before the ticket type locks, the same order as every event change.
 func (PG) LockPublishedEvent(ctx context.Context, q db.Q, eventID string) (EventRef, error) {
 	var e EventRef
-	err := q.QueryRow(ctx, `SELECT id, org_id, starts_at FROM events WHERE id = $1 AND status = 'published' FOR SHARE`,
-		eventID).Scan(&e.ID, &e.OrgID, &e.StartsAt)
+	err := q.QueryRow(ctx, `SELECT id, org_id, starts_at, tax_rate_bps FROM events WHERE id = $1 AND status = 'published' FOR SHARE`,
+		eventID).Scan(&e.ID, &e.OrgID, &e.StartsAt, &e.TaxRateBps)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, errNoRows
 	}
@@ -166,8 +178,7 @@ func (PG) Tickets(ctx context.Context, q db.Q, orderID string) ([]Ticket, error)
 }
 
 func (PG) ItemsOf(ctx context.Context, q db.Q, orderIDs []string) (map[string][]Item, error) {
-	rows, err := q.Query(ctx, `SELECT order_id, ticket_type_id, quantity, unit_price_cents FROM order_items
-		WHERE order_id = ANY($1) ORDER BY seq`, orderIDs)
+	rows, err := q.Query(ctx, `SELECT order_id, `+itemCols+` FROM order_items WHERE order_id = ANY($1) ORDER BY seq`, orderIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -175,8 +186,8 @@ func (PG) ItemsOf(ctx context.Context, q db.Q, orderIDs []string) (map[string][]
 	out := map[string][]Item{}
 	for rows.Next() {
 		var orderID string
-		var it Item
-		if err := rows.Scan(&orderID, &it.TicketTypeID, &it.Quantity, &it.UnitPriceCents); err != nil {
+		it, err := scanItem(rows, &orderID)
+		if err != nil {
 			return nil, err
 		}
 		out[orderID] = append(out[orderID], it)

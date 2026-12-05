@@ -69,14 +69,36 @@ func TestCheckTickets(t *testing.T) {
 	}
 }
 
-func TestRefundAmountAndUnits(t *testing.T) {
-	ts := []RefundTicket{
-		{ID: "a", TicketTypeID: "tt_1", PriceCents: 1000},
-		{ID: "b", TicketTypeID: "tt_2", PriceCents: 250},
-		{ID: "c", TicketTypeID: "tt_1", PriceCents: 1000},
+// "A refund returns each ticket's price_paid_cents + tax_cents. Fees are not refunded."
+// "Cancelling an event refunds everything paid, fees included." (T32)
+func TestRefundForKeepsOrReturnsTheFee(t *testing.T) {
+	tk := RefundTicket{ID: "a", TicketTypeID: "tt_1", PricePaidCents: 2500, FeeCents: 300, TaxCents: 364}
+	if got := RefundFor(tk, FeesKept); got != 2864 {
+		t.Fatalf("refund %d, want 2864", got)
 	}
-	if got := RefundAmount(ts); got != 2250 {
-		t.Fatalf("amount %d", got)
+	if got := RefundFor(tk, FeesReturned); got != 3164 {
+		t.Fatalf("event cancel %d, want 3164", got)
+	}
+	comp := RefundTicket{ID: "c", TicketTypeID: "tt_1"}
+	if RefundFor(comp, FeesReturned) != 0 {
+		t.Fatal("a comp ticket is paid back nothing")
+	}
+}
+
+// "A refund's amount_cents is the sum of its tickets' refunded_cents."
+func TestRefundAmountsAndUnits(t *testing.T) {
+	ts := []RefundTicket{
+		{ID: "a", TicketTypeID: "tt_1", PricePaidCents: 1000, FeeCents: 200, TaxCents: 156},
+		{ID: "b", TicketTypeID: "tt_2", PricePaidCents: 250},
+		{ID: "c", TicketTypeID: "tt_1", PricePaidCents: 1000, FeeCents: 200, TaxCents: 156},
+	}
+	each, sum := RefundAmounts(ts, FeesKept)
+	if !slices.Equal(each, []int64{1156, 250, 1156}) || sum != 2562 {
+		t.Fatalf("refund: %v %d", each, sum)
+	}
+	each, sum = RefundAmounts(ts, FeesReturned)
+	if !slices.Equal(each, []int64{1356, 250, 1356}) || sum != 2962 {
+		t.Fatalf("event cancel: %v %d", each, sum)
 	}
 	if got := UnitsByTicketType(ts); got["tt_1"] != 2 || got["tt_2"] != 1 || len(got) != 2 {
 		t.Fatalf("units %v", got)
@@ -93,7 +115,8 @@ func TestStatusAfterRefund(t *testing.T) {
 }
 
 func TestNewLedgerSummary(t *testing.T) {
-	if got := NewLedgerSummary(3000, 1000); got != (LedgerSummary{GrossCents: 3000, RefundedCents: 1000, NetCents: 2000}) {
+	want := LedgerSummary{GrossCents: 3000, RefundedCents: 1000, NetCents: 2000, FeesCents: 400, TaxCents: 156}
+	if got := NewLedgerSummary(3000, 1000, 400, 156); got != want {
 		t.Fatalf("got %+v", got)
 	}
 }

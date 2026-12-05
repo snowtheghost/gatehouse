@@ -157,6 +157,11 @@ def multipart(field, filename, content, content_type="application/octet-stream")
     return body, {"Content-Type": "multipart/form-data; boundary=" + boundary}
 
 
+def three(summary):
+    """The base spec's three ledger sums. Addendum B adds fees_cents and tax_cents beside them."""
+    return {k: summary.get(k) for k in ("gross_cents", "refunded_cents", "net_cents")}
+
+
 def items_of(resp):
     assert resp.status == 200, resp
     assert isinstance(resp.json.get("items"), list), resp

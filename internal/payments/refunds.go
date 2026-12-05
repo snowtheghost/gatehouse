@@ -20,13 +20,22 @@ type Refund struct {
 	CreatedAt   clock.Time `json:"created_at"`
 }
 
-// RefundTicket is what a refund needs of a ticket.
+// RefundTicket is what a refund needs of a ticket: its status and what it cost (fixed when
+// its order was created).
 type RefundTicket struct {
-	ID           string
-	TicketTypeID string
-	Status       string
-	PriceCents   int64
+	ID             string
+	TicketTypeID   string
+	Status         string
+	PricePaidCents int64
+	FeeCents       int64
+	TaxCents       int64
 }
+
+// Whether a refund pays back the fee (Addendum B "Refunds"). Every caller names one.
+const (
+	FeesKept     = false // a refund (POST .../refunds): "Fees are not refunded"
+	FeesReturned = true  // cancelling an event: "refunds everything paid, fees included"
+)
 
 // CanonicalTicketIDs returns the requested ticket ids sorted, without repeats, so the order
 // and repeats of the ids never make two requests different (idempotency).
@@ -67,13 +76,25 @@ func CheckTickets(requested []string, found []RefundTicket) error {
 	return nil
 }
 
-// RefundAmount is the sum of the tickets' prices.
-func RefundAmount(tickets []RefundTicket) int64 {
-	var sum int64
-	for _, t := range tickets {
-		sum += t.PriceCents
+// RefundFor is what ticket t is paid back: price_paid_cents + tax_cents, plus fee_cents only
+// when the fee is returned (an event cancel). A comp ticket cost nothing and gets nothing.
+func RefundFor(t RefundTicket, returnFee bool) int64 {
+	amount := t.PricePaidCents + t.TaxCents
+	if returnFee {
+		amount += t.FeeCents
 	}
-	return sum
+	return amount
+}
+
+// RefundAmounts is each ticket's refunded_cents (in the order given) and their sum, the
+// refund's amount_cents.
+func RefundAmounts(tickets []RefundTicket, returnFee bool) (each []int64, sum int64) {
+	each = make([]int64, len(tickets))
+	for i, t := range tickets {
+		each[i] = RefundFor(t, returnFee)
+		sum += each[i]
+	}
+	return each, sum
 }
 
 // UnitsByTicketType counts the tickets per ticket type: the units a refund releases.

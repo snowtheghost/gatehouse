@@ -139,17 +139,76 @@ func TestCheckOnSaleAndRemaining(t *testing.T) {
 // ORDER_HOLD_SECONDS and returns expires_at.
 func TestNewOrderPricesAndHolds(t *testing.T) {
 	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
-	tts := map[string]events.TicketType{"tt_a": {PriceCents: 2500}, "tt_free": {PriceCents: 0}}
-	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2}, {"tt_free", 3}}, tts, now, 10*time.Minute)
+	tts := map[string]events.TicketType{"tt_a": {ID: "tt_a", PriceCents: 2500}, "tt_free": {ID: "tt_free", PriceCents: 0}}
+	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2}, {"tt_free", 3}}, tts, nil, 0, now, 10*time.Minute)
 	if o.Status != Pending || o.TotalCents != 5000 || o.ExpiresAt == nil || !o.ExpiresAt.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("pending: %+v", o)
 	}
-	if !slices.Equal(o.Items, []Item{{"tt_a", 2, 2500}, {"tt_free", 3, 0}}) {
+	if !slices.Equal(o.Items, []Item{{"tt_a", 2, 2500, 2500, 0, 0}, {"tt_free", 3, 0, 0, 0, 0}}) {
 		t.Fatalf("items %+v", o.Items)
 	}
-	free := NewOrder("ord_2", "org_1", "evt_1", "usr_1", []Line{{"tt_free", 2}}, tts, now, 10*time.Minute)
+	free := NewOrder("ord_2", "org_1", "evt_1", "usr_1", []Line{{"tt_free", 2}}, tts, nil, 0, now, 10*time.Minute)
 	if free.Status != Paid || free.TotalCents != 0 || free.ExpiresAt != nil {
 		t.Fatalf("free: %+v", free)
+	}
+}
+
+// Addendum B: tax_cents = (price_paid_cents + fee_cents) x tax_rate_bps / 10,000, rounded to
+// the nearest cent with halves up, per ticket (T34). price_paid = price - discount.
+func TestPriceTicketRoundsPerTicketHalvesUp(t *testing.T) {
+	for _, c := range []struct {
+		price, discount, fee int64
+		bps                  int
+		want                 TicketPrice
+	}{
+		{1250, 0, 0, 1300, TicketPrice{1250, 0, 163}},      // 162.5 -> 163
+		{2500, 0, 0, 1300, TicketPrice{2500, 0, 325}},      // exact
+		{50, 0, 0, 100, TicketPrice{50, 0, 1}},             // 0.5 -> 1
+		{49, 0, 0, 100, TicketPrice{49, 0, 0}},             // 0.49 -> 0
+		{100, 0, 50, 100, TicketPrice{100, 50, 2}},         // the fee is taxed: 1.5 -> 2
+		{2500, 0, 300, 1300, TicketPrice{2500, 300, 364}},  // Mom's probe
+		{1000, 250, 100, 1300, TicketPrice{750, 100, 111}}, // a discount lowers the price paid only: 110.5 -> 111
+		{999, 0, 0, 2500, TicketPrice{999, 0, 250}},        // 249.75 -> 250
+		{1, 0, 100_000_000, 1300, TicketPrice{1, 100_000_000, 13_000_000}},
+		{100_000_000, 0, 100_000_000, 2500, TicketPrice{100_000_000, 100_000_000, 50_000_000}},
+		{0, 0, 0, 2500, TicketPrice{0, 0, 0}},
+		{1000, 1000, 0, 1300, TicketPrice{0, 0, 0}},
+		{1000, 0, 100, 0, TicketPrice{1000, 100, 0}},
+	} {
+		if got := PriceTicket(c.price, c.discount, c.fee, c.bps); got != c.want {
+			t.Errorf("PriceTicket(%d, %d, %d, %d) = %+v, want %+v", c.price, c.discount, c.fee, c.bps, got, c.want)
+		}
+	}
+}
+
+// Orders return sums over their tickets: two tickets at 1250 with 13% pay 2 x 163 = 326 tax,
+// not 13% of 2500 (325). total = subtotal - discount + fees + tax.
+func TestNewOrderSumsPerTicketPrices(t *testing.T) {
+	now := time.Now()
+	tts := map[string]events.TicketType{
+		"tt_a": {ID: "tt_a", PriceCents: 1250, FeeCents: 0},
+		"tt_b": {ID: "tt_b", PriceCents: 1000, FeeCents: 100},
+	}
+	o := NewOrder("ord_1", "org_1", "evt_1", "usr_1", []Line{{"tt_a", 2}, {"tt_b", 1}}, tts, map[string]int64{"tt_b": 250}, 1300, now, time.Minute)
+	got := [5]int64{o.SubtotalCents, o.DiscountCents, o.FeesCents, o.TaxCents, o.TotalCents}
+	if want := [5]int64{3500, 250, 100, 2*163 + 111, 3500 - 250 + 100 + 437}; got != want {
+		t.Fatalf("sums %v, want %v", got, want)
+	}
+	if !slices.Equal(o.Items, []Item{{"tt_a", 2, 1250, 1250, 0, 163}, {"tt_b", 1, 1000, 750, 100, 111}}) {
+		t.Fatalf("items %+v", o.Items)
+	}
+}
+
+// "An order is free only when its total_cents is 0. A ticket with price 0 but a fee is not
+// free." Price 0 with tax and no fee is still 0.
+func TestNewOrderFreeOnlyAtTotalZero(t *testing.T) {
+	now := time.Now()
+	tts := map[string]events.TicketType{"tt_fee": {ID: "tt_fee", FeeCents: 100}, "tt_zero": {ID: "tt_zero"}}
+	if o := NewOrder("o1", "org", "evt", "usr", []Line{{"tt_fee", 1}}, tts, nil, 1000, now, time.Minute); o.Status != Pending || o.TotalCents != 110 {
+		t.Fatalf("fee only: %+v", o)
+	}
+	if o := NewOrder("o2", "org", "evt", "usr", []Line{{"tt_zero", 3}}, tts, nil, 2500, now, time.Minute); o.Status != Paid || o.TotalCents != 0 {
+		t.Fatalf("total 0: %+v", o)
 	}
 }
 
@@ -157,13 +216,13 @@ func TestNewOrderPricesAndHolds(t *testing.T) {
 // (Wren 12:23). A free order is paid at once with tickets, so it always waits, and so does
 // every order in any other status.
 func TestMayCommitAsyncOnlyForPendingHolds(t *testing.T) {
-	tts := map[string]events.TicketType{"tt_paid": {PriceCents: 500}, "tt_free": {PriceCents: 0}}
+	tts := map[string]events.TicketType{"tt_paid": {ID: "tt_paid", PriceCents: 500}, "tt_free": {ID: "tt_free", PriceCents: 0}}
 	now := time.Now()
-	hold := NewOrder("ord_a", "org_a", "evt_a", "usr_a", []Line{{"tt_paid", 2}}, tts, now, time.Minute)
+	hold := NewOrder("ord_a", "org_a", "evt_a", "usr_a", []Line{{"tt_paid", 2}}, tts, nil, 0, now, time.Minute)
 	if hold.Status != Pending || !MayCommitAsync(hold) {
 		t.Fatalf("pending hold: status %s, async %v", hold.Status, MayCommitAsync(hold))
 	}
-	free := NewOrder("ord_b", "org_a", "evt_a", "usr_a", []Line{{"tt_free", 2}}, tts, now, time.Minute)
+	free := NewOrder("ord_b", "org_a", "evt_a", "usr_a", []Line{{"tt_free", 2}}, tts, nil, 0, now, time.Minute)
 	if free.Status != Paid || MayCommitAsync(free) {
 		t.Fatalf("free order: status %s, async %v", free.Status, MayCommitAsync(free))
 	}

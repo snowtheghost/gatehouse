@@ -5,7 +5,7 @@ import csv
 import io
 import sys
 import uuid
-from gh import call as _call, register, add_member, make_event, make_tt, publish, world, order, buy, email, uniq, items_of, multipart
+from gh import three, call as _call, register, add_member, make_event, make_tt, publish, world, order, buy, email, uniq, items_of, multipart
 
 CODES = {400: {"validation_error", "invalid_local_time", "invalid_card", "max_per_order_exceeded", "unsupported_media_type"},
          401: {"unauthenticated"}, 402: {"payment_declined"}, 403: {"forbidden"}, 404: {"not_found"},
@@ -85,7 +85,7 @@ ja = call("POST", wl, wa); jb = call("POST", wl, wb)
 body, h = multipart("file", "a.csv", ("email,name,ticket_type\ncomp-%s@example.com,Comp Guest,General\n" % uniq("")).encode(), "text/csv")
 imp = call("POST", ev_path(w, "/attendees/import"), w["otok"], raw=body, headers=h)
 L0 = ledger(w)
-check("setup: refund, check-in, waitlist joins and import all worked; ledger gross 4200, refunded 1400", rf.status == 201 and ci.status == 200 and rf2.status == 201 and ja.status == 201 and jb.status == 201 and imp.status == 200 and L0["summary"] == {"gross_cents": 4200, "refunded_cents": 1400, "net_cents": 2800}, (rf.status, ci.status, rf2.status, ja.status, jb.status, imp.status, L0["summary"]))
+check("setup: refund, check-in, waitlist joins and import all worked; ledger gross 4200, refunded 1400", rf.status == 201 and ci.status == 200 and rf2.status == 201 and ja.status == 201 and jb.status == 201 and imp.status == 200 and three(L0["summary"]) == {"gross_cents": 4200, "refunded_cents": 1400, "net_cents": 2800}, (rf.status, ci.status, rf2.status, ja.status, jb.status, imp.status, L0["summary"]))
 r = call("POST", ev_path(w, "/cancel"), w["otok"])
 check("owner cancels: 200 {event}, status cancelled", r.status == 200 and set(r.json) == {"event"} and r.json["event"]["status"] == "cancelled", d(r))
 att = items_of(call("GET", ev_path(w, "/attendees?limit=100"), w["otok"]))
@@ -99,7 +99,7 @@ check("an order cancelled before stays cancelled", get_order(o_canc["id"], btok)
 L1 = ledger(w)
 new = L1["items"][len(L0["items"]):]
 check("refunds every ticket that was paid for, with ledger entries: one refund entry per order, 1400 and 1400 (the complimentary ticket adds none)", sorted((e["type"], e["amount_cents"], e["order_id"]) for e in new) == sorted([("refund", 1400, o_paid["id"]), ("refund", 1400, o_part["id"])]), [(e["type"], e["amount_cents"]) for e in new])
-check("ledger: gross unchanged at 4200 (every order ever paid), refunded 4200 (every ticket voided by refund or cancellation), net 0", L1["summary"] == {"gross_cents": 4200, "refunded_cents": 4200, "net_cents": 0}, L1["summary"])
+check("ledger: gross unchanged at 4200 (every order ever paid), refunded 4200 (every ticket voided by refund or cancellation), net 0", three(L1["summary"]) == {"gross_cents": 4200, "refunded_cents": 4200, "net_cents": 0}, L1["summary"])
 check("the entries that existed before the cancel are untouched", L1["items"][:len(L0["items"])] == L0["items"])
 check("the waitlist is cleared, and nobody on it was promoted by the released seats", st(call("GET", wl + "/me", wa), 404, "not_found") and st(call("GET", wl + "/me", wb), 404, "not_found") and items_of(call("GET", "/api/me/orders", wa)) == [] and items_of(call("GET", "/api/me/orders", wb)) == [])
 x = call("GET", ev_path(w, "/attendees.csv"), w["otok"])
@@ -143,7 +143,7 @@ fo, ft = buy(btok, fw, 2)
 r = call("POST", ev_path(fw, "/cancel"), fw["otok"])
 gf = get_order(fo["id"], btok)
 Lf = ledger(fw)
-check("cancelling an event with a free paid order: its tickets are void and the ledger summary stays 0", r.status == 200 and all(t["status"] == "void" for t in gf["tickets"]) and Lf["summary"] == {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0}, (d(r)[:60], gf["order"]["status"], Lf))
+check("cancelling an event with a free paid order: its tickets are void and the ledger summary stays 0", r.status == 200 and all(t["status"] == "void" for t in gf["tickets"]) and three(Lf["summary"]) == {"gross_cents": 0, "refunded_cents": 0, "net_cents": 0}, (d(r)[:60], gf["order"]["status"], Lf))
 print("INFO | a free paid order after its event is cancelled has status %r, and the ledger entries are %r" % (gf["order"]["status"], [(e["type"], e["amount_cents"]) for e in Lf["items"]]))
 
 print("## Every error response seen above, against the spec's status and code tables")

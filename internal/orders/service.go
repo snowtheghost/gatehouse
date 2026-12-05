@@ -104,23 +104,22 @@ func (s *Service) TicketInOrder(ctx context.Context, q db.Q, orderID, ticketID s
 }
 
 // CreatePromotedOrder creates the 1-unit order for a user promoted from tt's waitlist,
-// inside tx. Price > 0: pending, held until now + ORDER_HOLD_SECONDS. Price 0: paid with
-// its ticket issued, no ledger entry. It does NOT touch counters: Release does that.
+// inside tx, priced like any order (fee and tax, never a promo code: D29). Total > 0:
+// pending, held until now + ORDER_HOLD_SECONDS. Total 0: paid with its ticket issued, no
+// ledger entry. It does NOT touch counters: Release does that, from the order's status.
 func (s *Service) CreatePromotedOrder(ctx context.Context, tx db.Q, tt events.TicketType, userID string) (Order, []Ticket, error) {
 	now := clock.Now()
-	o := Order{ID: ids.New(ids.Order), OrgID: tt.OrgID, EventID: tt.EventID, UserID: userID, TotalCents: tt.PriceCents}
+	o := NewOrder(ids.New(ids.Order), tt.OrgID, tt.EventID, userID, []Line{{TicketTypeID: tt.ID, Quantity: 1}},
+		map[string]events.TicketType{tt.ID: tt}, nil, tt.TaxRateBps, now, s.hold)
 	var paidAt *time.Time
-	if tt.PriceCents == 0 {
-		o.Status, paidAt = Paid, &now
-	} else {
-		exp := clock.T(now.Add(s.hold))
-		o.Status, o.ExpiresAt = Pending, &exp
+	if o.Status == Paid {
+		paidAt = &now
 	}
+	it := o.Items[0]
 	o, err := s.store.InsertOrder(ctx, tx, o, paidAt)
 	if err != nil {
 		return o, nil, err
 	}
-	it := Item{TicketTypeID: tt.ID, Quantity: 1, UnitPriceCents: tt.PriceCents}
 	if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
 		return o, nil, err
 	}
@@ -171,12 +170,16 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 //     and sales windows cannot change until we commit; only the counters can;
 //  2. 400 unless every line is a ticket type of this event within its max_per_order;
 //  3. claim the key: a replay returns the stored response, another body is 409;
-//  4. 409 sales_closed unless every line is on sale; insert the order row;
+//  4. 409 sales_closed unless every line is on sale;
 //  5. the inventory, as late as possible so each ticket type stays locked only briefly
 //     when 50 buyers want it: lock the ticket types in ascending id order (the platform
-//     lock), 409 sold_out unless every line fits in remaining (all or nothing), then the
-//     items, the counters, and for a free order its tickets and order.paid;
-//  6. store the response under the key.
+//     lock), 409 sold_out unless every line fits in remaining (all or nothing);
+//  6. price every ticket (Addendum B): discounts holds the per-ticket promo discount by
+//     ticket type id, empty without a code (B2 fills it here, after its promo row lock,
+//     which always comes after the ticket type locks); NewOrder prices each line through
+//     PriceTicket and the order is free only at total 0;
+//  7. insert the order row, then the items, the counters, and for a free order its
+//     tickets and order.paid; store the response under the key.
 //
 // Nothing that references a ticket type (items, tickets) is written before step 5: its
 // foreign key check would share-lock the ticket type row and deadlock against another
@@ -192,6 +195,7 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 		Items   []Line `json:"items"`
 	}{eventID, merged})
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		status, body = 0, nil // InTx may run fn again: nothing from a failed run counts
 		ev, err := s.lockPublishedEvent(ctx, tx, eventID)
 		if err != nil {
 			return err
@@ -215,7 +219,15 @@ func (s *Service) Create(ctx context.Context, buyerID, eventID, key string, line
 		if err := CheckOnSale(merged, tts, ev.StartsAt, now); err != nil {
 			return err
 		}
-		o := NewOrder(ids.New(ids.Order), ev.OrgID, ev.ID, buyerID, merged, tts, now, s.hold)
+		locked, err := s.lockTicketTypes(ctx, tx, eventID, merged)
+		if err != nil {
+			return err
+		}
+		if err := CheckRemaining(merged, locked); err != nil {
+			return err
+		}
+		discounts := map[string]int64{} // per-ticket promo discount by ticket type id: B2 fills it; nothing else does
+		o := NewOrder(ids.New(ids.Order), ev.OrgID, ev.ID, buyerID, merged, locked, discounts, ev.TaxRateBps, now, s.hold)
 		var paidAt *time.Time
 		if o.Status == Paid {
 			paidAt = &now
@@ -285,20 +297,11 @@ func (s *Service) lockTicketTypes(ctx context.Context, tx db.Q, eventID string, 
 	return out, nil
 }
 
-// fill takes a new order's units out of sale, under the ticket type locks: 409 sold_out
-// unless every line fits in remaining (all or nothing), then its items and counters (held
-// for a pending order, sold for a paid one) and, when it is paid (total 0), its tickets
-// and the order.paid webhook. The DB also refuses sold + held > quantity: the last line of
-// defence (T20).
+// fill takes a new order's units out of sale, under the ticket type locks Create holds
+// (CheckRemaining has passed): its items and counters (held for a pending order, sold for
+// a paid one) and, when it is paid (total 0), its tickets and the order.paid webhook. The
+// DB also refuses sold + held > quantity: the last line of defence (T20).
 func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
-	lines := linesOf(o.Items)
-	locked, err := s.lockTicketTypes(ctx, tx, o.EventID, lines)
-	if err != nil {
-		return View{}, err
-	}
-	if err := CheckRemaining(lines, locked); err != nil {
-		return View{}, err
-	}
 	tickets := []Ticket{}
 	for _, it := range o.Items {
 		if err := s.store.InsertItem(ctx, tx, o.ID, it); err != nil {
@@ -450,20 +453,48 @@ func (s *Service) RunExpiry(ctx context.Context, every time.Duration) {
 }
 
 // Get is GET /api/orders/{orderId}: the order and its tickets for its buyer or an owner or
-// staff member of the event's org; 404 for anyone else (scoped loader).
-func (s *Service) Get(ctx context.Context, userID, orderID string) (View, error) {
-	o, _, err := s.OrderVisibleTo(ctx, s.pool, userID, orderID)
+// staff member of the event's org; 404 for anyone else (scoped loader). The buyer (email is
+// theirs) sees every ticket but not the code of one someone else now holds (BuyerView, D32);
+// owners and staff who are not the buyer see every code.
+func (s *Service) Get(ctx context.Context, userID, email, orderID string) (View, error) {
+	o, a, err := s.OrderVisibleTo(ctx, s.pool, userID, orderID)
 	if err != nil {
 		return View{}, err
 	}
 	tickets, err := s.store.Tickets(ctx, s.pool, o.ID)
+	if a.Buyer {
+		tickets = BuyerView(tickets, email)
+	}
 	return View{Order: o, Tickets: tickets}, err
 }
 
-// BuyerOrders lists userID's orders, oldest first (up to fetch rows after seq after).
-func (s *Service) BuyerOrders(ctx context.Context, userID string, after int64, fetch int) ([]Order, error) {
+// BuyerOrder is an order in GET /api/me/orders: the order with its tickets, as its buyer
+// sees them ("still show the buyer every ticket of their order", D32).
+type BuyerOrder struct {
+	Order
+	Tickets []Ticket `json:"tickets"`
+}
+
+// BuyerOrders lists userID's orders (email is theirs), oldest first (up to fetch rows after
+// seq after), each with its tickets through BuyerView.
+func (s *Service) BuyerOrders(ctx context.Context, userID, email string, after int64, fetch int) ([]BuyerOrder, error) {
 	list, err := s.store.BuyerOrders(ctx, s.pool, userID, after, fetch)
-	return s.withItemsAll(ctx, list, err)
+	if list, err = s.withItemsAll(ctx, list, err); err != nil || len(list) == 0 {
+		return []BuyerOrder{}, err
+	}
+	orderIDs := make([]string, len(list))
+	for i, o := range list {
+		orderIDs[i] = o.ID
+	}
+	tickets, err := s.store.TicketsOf(ctx, s.pool, orderIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BuyerOrder, len(list))
+	for i, o := range list {
+		out[i] = BuyerOrder{Order: o, Tickets: BuyerView(tickets[o.ID], email)}
+	}
+	return out, nil
 }
 
 // OrgOrders lists the orders for the events of orgID that userID covers (Addendum A, rule
