@@ -68,7 +68,10 @@ class Orgs(Case):
         self.assertEqual(j["role"], "staff")
         self.err(call("POST", "/api/orgs/%s/members" % org["id"], otok, {"email": mail, "role": "owner"}), 409, "already_member")
         self.err(call("POST", "/api/orgs/%s/members" % org["id"], otok, {"email": email(), "role": "staff"}), 404, "not_found")
-        self.err(call("POST", "/api/orgs/%s/members" % org["id"], otok, {"email": email(), "role": "admin"}), 400, "validation_error")
+        # an invalid role with a registered, not-yet-member email is 400 (an unknown email would be 404 first: D8)
+        newcomer = email()
+        register(mail=newcomer)
+        self.err(call("POST", "/api/orgs/%s/members" % org["id"], otok, {"email": newcomer, "role": "admin"}), 400, "validation_error")
         # the new member now sees the org with their role
         mine = items_of(call("GET", "/api/orgs", utok))
         self.assertEqual(mine[0].get("role"), "staff")
