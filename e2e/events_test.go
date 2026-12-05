@@ -473,18 +473,16 @@ func TestTicketTypePatch(t *testing.T) {
 	}
 }
 
-// Concurrent PATCHes of different fields must all stick (no lost update): 25 events and 25
-// ticket types each get two PATCHes at the same moment, 100 requests in flight.
+// Concurrent PATCHes of different fields must all stick (no lost update). One event and
+// one ticket type each get 24 PATCHes of one field racing a single PATCH of another field,
+// 50 requests in flight: any request that read the row before the odd one committed and
+// wrote after it would undo it.
 func TestConcurrentPatchesKeepEveryField(t *testing.T) {
 	base := baseURL(t)
 	owner, org := evSetup(t, base)
-	const n = 25
-	evs := make([]string, n)
-	tts := make([]string, n)
-	for i := range n {
-		evs[i] = evCreateEvent(t, base, owner.Token, org, nil)["id"].(string)
-		tts[i] = evCreateTT(t, base, owner.Token, org, evs[i], nil)["id"].(string)
-	}
+	ev := evCreateEvent(t, base, owner.Token, org, nil)["id"].(string)
+	tt := evCreateTT(t, base, owner.Token, org, ev, nil)["id"].(string)
+	evP, ttP := evPath(org, ev), evPath(org, ev, "ticket-types", tt)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	fire := func(path string, body map[string]any) {
@@ -497,24 +495,22 @@ func TestConcurrentPatchesKeepEveryField(t *testing.T) {
 			}
 		}()
 	}
-	for i := range n {
-		fire(evPath(org, evs[i]), map[string]any{"title": fmt.Sprintf("T%d", i)})
-		fire(evPath(org, evs[i]), map[string]any{"description": fmt.Sprintf("D%d", i)})
-		fire(evPath(org, evs[i], "ticket-types", tts[i]), map[string]any{"name": fmt.Sprintf("N%d", i)})
-		fire(evPath(org, evs[i], "ticket-types", tts[i]), map[string]any{"price_cents": 100 + i})
+	for i := range 24 {
+		if i == 12 {
+			fire(evP, map[string]any{"description": "the odd one"})
+			fire(ttP, map[string]any{"price_cents": 777})
+		}
+		fire(evP, map[string]any{"title": fmt.Sprintf("T%d", i)})
+		fire(ttP, map[string]any{"name": fmt.Sprintf("N%d", i)})
 	}
 	close(start)
 	wg.Wait()
-	for i := range n {
-		m := do(t, "GET", base+evPath(org, evs[i]), owner.Token, nil).json(t)
-		e := m["event"].(map[string]any)
-		tt := m["ticket_types"].([]any)[0].(map[string]any)
-		if e["title"] != fmt.Sprintf("T%d", i) || e["description"] != fmt.Sprintf("D%d", i) {
-			t.Errorf("event %d lost an update: %q %q", i, e["title"], e["description"])
-		}
-		if tt["name"] != fmt.Sprintf("N%d", i) || tt["price_cents"] != float64(100+i) {
-			t.Errorf("ticket type %d lost an update: %v %v", i, tt["name"], tt["price_cents"])
-		}
+	m := do(t, "GET", base+evP, owner.Token, nil).json(t)
+	if d := m["event"].(map[string]any)["description"]; d != "the odd one" {
+		t.Errorf("event lost the description update: %q", d)
+	}
+	if p := m["ticket_types"].([]any)[0].(map[string]any)["price_cents"]; p != float64(777) {
+		t.Errorf("ticket type lost the price update: %v", p)
 	}
 }
 
