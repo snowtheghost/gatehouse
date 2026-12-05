@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tfTransfer is POST /api/tickets/{id}/transfer. It never touches t, so it is safe from
@@ -375,6 +376,15 @@ func TestRefundOfATransferredTicket(t *testing.T) {
 	tfTransferErr(t, base, recipient, ts[0].ID, tfTo(uniqEmail()), 409, "ticket_void")
 }
 
+// tfWasValid checks that a winning transfer moved a valid ticket: a transfer that ran over
+// a check-in or a refund without waiting for it would return the ticket checked in or void.
+func tfWasValid(t *testing.T, round int, r resp) {
+	t.Helper()
+	if tk := r.json(t)["ticket"].(map[string]any); tk["status"] != "valid" || tk["transfer_count"] != float64(1) {
+		t.Fatalf("round %d: the transfer moved a ticket that was not valid: %v", round, tk)
+	}
+}
+
 // tfRounds tickets race in parallel in each race test.
 const tfRounds = 12
 
@@ -402,6 +412,7 @@ func TestTransferRaceCheckIn(t *testing.T) {
 		switch {
 		case tr.Status == 200 && ci.Status == 404:
 			transfers++
+			tfWasValid(t, k, tr)
 			expectErr(t, ci, 404, "not_found")
 			if tk := tfTicket(t, base, recipient, ts[k].ID); tk["status"] != "valid" || tk["transfer_count"] != float64(1) {
 				t.Fatalf("round %d: transfer won but ticket is %v", k, tk)
@@ -434,6 +445,9 @@ func TestTransferRaceRefund(t *testing.T) {
 	}
 	rs, errs := ordParallel(2*tfRounds, func(i int) (resp, error) {
 		if i%2 == 0 {
+			// A refund does more work before it reaches the ticket than a transfer does, so
+			// some transfers start a little later: both orders happen, some of them close.
+			time.Sleep(time.Duration(i/2%4) * 25 * time.Millisecond)
 			return tfTransfer(base, buyer, tickets[i/2].ID, tfTo(toEmail))
 		}
 		return rfRefund(base, w.owner, w.orgID, orderIDs[i/2], ordKey(), []string{tickets[i/2].ID})
@@ -450,6 +464,7 @@ func TestTransferRaceRefund(t *testing.T) {
 		switch tr.Status {
 		case 200: // transferred, then refunded: void for its new holder
 			transfers++
+			tfWasValid(t, k, tr)
 			if tk := tfTicket(t, base, recipient, tickets[k].ID); tk["status"] != "void" || tk["transfer_count"] != float64(1) {
 				t.Fatalf("round %d: transferred then refunded, but ticket is %v", k, tk)
 			}
@@ -491,6 +506,7 @@ func TestTransferRaceTransfer(t *testing.T) {
 			}
 			switch r.Status {
 			case 200:
+				tfWasValid(t, k, r)
 				if winner >= 0 {
 					t.Fatalf("ticket %d: two transfers succeeded", k)
 				}
