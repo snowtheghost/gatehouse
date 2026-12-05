@@ -11,6 +11,7 @@ import (
 
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/clock"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 )
 
 // Event statuses.
@@ -79,12 +80,17 @@ type Opt[T any] struct {
 
 // EventFields are the client-settable event fields (the create body, and any subset of
 // them for PATCH). Status, org and ids are never client-settable (T7).
+//
+// TeamID (Addendum A) keeps absent and null apart: on PATCH, absent leaves the team as it is
+// and null moves the event to no team; on create both mean no team. Who may set or change
+// it is CheckCreateTeam and CheckMove, checked before Apply.
 type EventFields struct {
 	Title         Opt[string] `json:"title"`
 	Description   Opt[string] `json:"description"`
 	Timezone      Opt[string] `json:"timezone"`
 	StartsAtLocal Opt[string] `json:"starts_at_local"`
 	EndsAtLocal   Opt[string] `json:"ends_at_local"`
+	TeamID        Opt[string] `json:"team_id"`
 }
 
 // TicketTypeFields are the client-settable ticket type fields.
@@ -133,8 +139,12 @@ func NewEvent(id, orgID string, f EventFields) (Event, error) {
 
 // Apply returns e with the sent fields changed and validated. When the timezone or a
 // local time changes, both UTC instants are recomputed. It does not look at the status:
-// call CheckNotCancelled after it (400 comes before 409).
+// call CheckNotCancelled after it (400 comes before 409). A sent team_id (null included)
+// replaces the team; the caller has already checked it with CheckCreateTeam or CheckMove.
 func (e Event) Apply(f EventFields) (Event, error) {
+	if f.TeamID.Set {
+		e.TeamID = f.TeamID.Value
+	}
 	for _, s := range []struct {
 		dst  *string
 		o    Opt[string]
@@ -180,6 +190,41 @@ func (e Event) Apply(f EventFields) (Event, error) {
 func (e Event) CheckNotCancelled() error {
 	if e.Status == Cancelled {
 		return apperr.New(apperr.EventCancelled, "event is cancelled")
+	}
+	return nil
+}
+
+// CheckCreateTeam is who may create an event in teamID (nil: no team). Addendum A: "On
+// create, staff in teams can set team_id to no team or to any team whose events they would
+// cover. Staff in no team can set any team of the org." That is exactly sc.Covers, which
+// is also true for owners. Otherwise 403 (D13). teamID is already known to be a team of
+// the org (404 first).
+func CheckCreateTeam(sc teams.Scope, teamID *string) error {
+	if !sc.Covers(teamID) {
+		return apperr.ForbiddenErr()
+	}
+	return nil
+}
+
+// TeamChange is the team f gives e, and whether that changes e's team. An absent team_id,
+// or the team the event already has, is no change and needs no team permission.
+func (e Event) TeamChange(f EventFields) (to *string, changed bool) {
+	if !f.TeamID.Set {
+		return e.TeamID, false
+	}
+	to = f.TeamID.Value
+	same := (to == nil && e.TeamID == nil) || (to != nil && e.TeamID != nil && *to == *e.TeamID)
+	return to, !same
+}
+
+// CheckMove is who may change an event's team from `from` to `to` (nil: no team).
+// Addendum A: "the org owner role, or leading the event's current team and the new team.
+// Leads can't move an event to no team. Anyone else gets 403 if they can see the event."
+// sc.Leads(nil) is false for everyone but an owner, so moving to no team, and giving a
+// no-team event a team (D14), are owner-only through the same call.
+func CheckMove(sc teams.Scope, from, to *string) error {
+	if !sc.Leads(from) || !sc.Leads(to) {
+		return apperr.ForbiddenErr()
 	}
 	return nil
 }

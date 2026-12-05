@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
 )
@@ -94,11 +95,25 @@ func scanEvents(rows pgx.Rows, err error) ([]Event, error) {
 	return out, rows.Err()
 }
 
+// InsertEvent inserts e. A team_id that is not a team of e's org, or one deleted since the
+// caller checked it, fails the events_team_fkey foreign key (team_id, org_id): errNoTeam.
 func (PG) InsertEvent(ctx context.Context, q db.Q, e Event) (Event, error) {
-	return scanEvent(q.QueryRow(ctx, `INSERT INTO events AS e
-		(id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+eventCols,
-		e.ID, e.OrgID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status))
+	out, err := scanEvent(q.QueryRow(ctx, `INSERT INTO events AS e
+		(id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, team_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+eventCols,
+		e.ID, e.OrgID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status, e.TeamID))
+	return out, teamFK(err)
+}
+
+// teamFK maps a violation of the events team foreign key to errNoTeam: the team is not
+// (or no longer) a team of the event's org. A concurrent team DELETE that won the race
+// ends here, never as a 500.
+func teamFK(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23503" && pg.ConstraintName == "events_team_fkey" {
+		return errNoTeam
+	}
+	return err
 }
 
 // LockEvent takes the event row lock that serialises every change to the event and its
@@ -108,16 +123,23 @@ func (PG) LockEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event, 
 		FOR NO KEY UPDATE`, orgID, eventID))
 }
 
+// UpdateEvent writes e's fields, its team included (errNoTeam as in InsertEvent).
 func (PG) UpdateEvent(ctx context.Context, q db.Q, orgID string, e Event) (Event, error) {
-	return scanEvent(q.QueryRow(ctx, `UPDATE events AS e SET title = $3, description = $4, timezone = $5,
-		starts_at_local = $6, ends_at_local = $7, starts_at = $8, ends_at = $9, status = $10, updated_at = now()
+	out, err := scanEvent(q.QueryRow(ctx, `UPDATE events AS e SET title = $3, description = $4, timezone = $5,
+		starts_at_local = $6, ends_at_local = $7, starts_at = $8, ends_at = $9, status = $10, team_id = $11,
+		updated_at = now()
 		WHERE e.org_id = $1 AND e.id = $2 RETURNING `+eventCols,
-		orgID, e.ID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status))
+		orgID, e.ID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status, e.TeamID))
+	return out, teamFK(err)
 }
 
-func (PG) OrgEvents(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]Event, error) {
+// OrgEvents filters by the caller's teams.Scope in SQL, so pages are full and never leak:
+// all is Scope.All() (owner, or staff in no team), covered is Scope.CoveredIDs(), both
+// passed as parameters.
+func (PG) OrgEvents(ctx context.Context, q db.Q, orgID string, all bool, covered []string, after int64, limit int) ([]Event, error) {
 	return scanEvents(q.Query(ctx, `SELECT `+eventCols+` FROM events e WHERE e.org_id = $1 AND e.seq > $2
-		ORDER BY e.seq LIMIT $3`, orgID, after, limit))
+		AND ($4 OR e.team_id IS NULL OR e.team_id = ANY($5))
+		ORDER BY e.seq LIMIT $3`, orgID, after, limit, all, covered))
 }
 
 func (PG) PublishedEvents(ctx context.Context, q db.Q, orgSlug *string, after int64, limit int) ([]Event, error) {

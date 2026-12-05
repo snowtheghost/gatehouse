@@ -21,7 +21,7 @@ const maxBody = MaxBytes + 64<<10
 func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	mux.Handle("PUT /api/orgs/{orgId}/events/{eventId}/cover", httpx.Org(p, httpx.OwnerOrStaff,
 		func(c *httpx.Ctx) (events.Event, error) {
-			return svc.EventInOrg(c.Context(), c.OrgID, c.PathValue("eventId"))
+			return svc.Event(c.Context(), c.OrgID, c.Caller.UserID, c.Role, c.PathValue("eventId"))
 		},
 		func(c *httpx.Ctx, e events.Event) error {
 			data, err := readFile(c)

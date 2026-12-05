@@ -17,7 +17,7 @@ type checkedIn struct {
 // Register mounts the check-in and attendee list routes (owner and staff).
 func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	event := func(c *httpx.Ctx) (events.Event, error) {
-		return svc.EventInOrg(c.Context(), c.OrgID, c.PathValue("eventId"))
+		return svc.Event(c.Context(), c.OrgID, c.Caller.UserID, c.Role, c.PathValue("eventId"))
 	}
 
 	mux.Handle("POST /api/orgs/{orgId}/events/{eventId}/check-in", httpx.Org(p, httpx.OwnerOrStaff, event,

@@ -20,7 +20,7 @@ const maxImportBody = MaxFileBytes + 64<<10
 // Register mounts the CSV import and export routes (owner and staff).
 func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	load := func(c *httpx.Ctx) (events.Event, error) {
-		return svc.Event(c.Context(), c.OrgID, c.PathValue("eventId"))
+		return svc.Event(c.Context(), c.OrgID, c.Caller.UserID, c.Role, c.PathValue("eventId"))
 	}
 	mux.Handle("POST /api/orgs/{orgId}/events/{eventId}/attendees/import", httpx.Org(p, httpx.OwnerOrStaff, load,
 		func(c *httpx.Ctx, e events.Event) error {
