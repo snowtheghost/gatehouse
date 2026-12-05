@@ -92,20 +92,23 @@ func TestScopedLoadersRefuseOtherOrgs(t *testing.T) {
 	notFound(t, "other org's webhook", err)
 }
 
-// LockTicketTypes dedupes, sorts and returns fresh counters.
+// LockTicketTypes dedupes, sorts and returns fresh counters, and never locks or returns
+// another event's ticket type (T2, T20).
 func TestLockTicketTypes(t *testing.T) {
 	pool := dbtest.Pool(t)
 	ctx := context.Background()
 	ev := events.NewService(pool, events.PG{})
-	evt := dbtest.Event(t, pool, dbtest.Org(t, pool, dbtest.User(t, pool)), events.Published)
+	org := dbtest.Org(t, pool, dbtest.User(t, pool))
+	evt, other := dbtest.Event(t, pool, org, events.Published), dbtest.Event(t, pool, org, events.Published)
 	a, b := dbtest.TicketType(t, pool, evt, 100, 5, 1, 2), dbtest.TicketType(t, pool, evt, 100, 5, 0, 0)
+	c := dbtest.TicketType(t, pool, other, 100, 5, 0, 0)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-	got, err := ev.LockTicketTypes(ctx, tx, []string{b, a, b, "tt_missing"})
-	if err != nil || len(got) != 2 || got[0].ID > got[1].ID {
+	got, err := ev.LockTicketTypes(ctx, tx, evt, []string{b, a, c, b, "tt_missing"})
+	if err != nil || len(got) != 2 || got[0].ID > got[1].ID || got[0].ID == c || got[1].ID == c {
 		t.Fatalf("lock: %v %+v", err, got)
 	}
 	for _, tt := range got {

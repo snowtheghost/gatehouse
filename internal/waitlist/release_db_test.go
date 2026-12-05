@@ -30,14 +30,14 @@ func setup(t *testing.T) fixture {
 	return fixture{pool, ev, NewService(pool, PG{}, ev, ord, wh)}
 }
 
-// release locks tt and releases units in one transaction, returning the promoted orders
+// release locks tt (of event evtID) and releases units in one transaction, returning the promoted orders
 // and the ticket type's counters afterwards.
-func (f fixture) release(t *testing.T, ttID string, units int, from events.Counter) ([]orders.Order, events.TicketType) {
+func (f fixture) release(t *testing.T, evtID, ttID string, units int, from events.Counter) ([]orders.Order, events.TicketType) {
 	t.Helper()
 	ctx := context.Background()
 	var promoted []orders.Order
 	err := db.InTx(ctx, f.pool, func(tx pgx.Tx) error {
-		locked, err := f.ev.LockTicketTypes(ctx, tx, []string{ttID})
+		locked, err := f.ev.LockTicketTypes(ctx, tx, evtID, []string{ttID})
 		if err != nil || len(locked) != 1 {
 			t.Fatalf("lock: %v %d", err, len(locked))
 		}
@@ -49,7 +49,7 @@ func (f fixture) release(t *testing.T, ttID string, units int, from events.Count
 	}
 	var after []events.TicketType
 	_ = db.InTx(ctx, f.pool, func(tx pgx.Tx) error {
-		after, err = f.ev.LockTicketTypes(ctx, tx, []string{ttID})
+		after, err = f.ev.LockTicketTypes(ctx, tx, evtID, []string{ttID})
 		return err
 	})
 	return promoted, after[0]
@@ -64,11 +64,11 @@ func TestReleaseWithEmptyWaitlistReturnsUnitsToSale(t *testing.T) {
 	evt := dbtest.Event(t, f.pool, org, events.Published)
 	tt := dbtest.TicketType(t, f.pool, evt, 2500, 10, 4, 3)
 
-	p, after := f.release(t, tt, 2, events.FromHeld)
+	p, after := f.release(t, evt, tt, 2, events.FromHeld)
 	if len(p) != 0 || counters(after) != [3]int{4, 1, 5} {
 		t.Fatalf("from held: promoted %d, counters %v", len(p), counters(after))
 	}
-	p, after = f.release(t, tt, 3, events.FromSold)
+	p, after = f.release(t, evt, tt, 3, events.FromSold)
 	if len(p) != 0 || counters(after) != [3]int{1, 1, 8} {
 		t.Fatalf("from sold: promoted %d, counters %v", len(p), counters(after))
 	}
@@ -87,7 +87,7 @@ func TestReleasePromotesOldestFirstAndEmits(t *testing.T) {
 	}
 
 	// A pending order's unit (held) goes to the oldest waiter: still held.
-	p, after := f.release(t, tt, 1, events.FromHeld)
+	p, after := f.release(t, evt, tt, 1, events.FromHeld)
 	if len(p) != 1 || p[0].UserID != first || p[0].Status != orders.Pending || p[0].ExpiresAt == nil ||
 		p[0].TotalCents != 2500 || len(p[0].Items) != 1 || p[0].Items[0].Quantity != 1 {
 		t.Fatalf("promoted %+v", p)
@@ -96,12 +96,12 @@ func TestReleasePromotesOldestFirstAndEmits(t *testing.T) {
 		t.Fatalf("from held counters %v", counters(after))
 	}
 	// A refunded (sold) unit goes to the next waiter: sold -1, held +1.
-	p, after = f.release(t, tt, 1, events.FromSold)
+	p, after = f.release(t, evt, tt, 1, events.FromSold)
 	if len(p) != 1 || p[0].UserID != second || counters(after) != [3]int{0, 3, 0} {
 		t.Fatalf("from sold: %+v %v", p, counters(after))
 	}
 	// Two units, one waiter left: one promotion, one unit back on sale.
-	p, after = f.release(t, tt, 2, events.FromHeld)
+	p, after = f.release(t, evt, tt, 2, events.FromHeld)
 	if len(p) != 1 || p[0].UserID != third || counters(after) != [3]int{0, 2, 1} {
 		t.Fatalf("mixed: %+v %v", p, counters(after))
 	}
@@ -131,7 +131,7 @@ func TestReleaseFreeTicketPromotesToPaidWithTicketAndNoCode(t *testing.T) {
 	waiter := dbtest.User(t, f.pool)
 	dbtest.JoinWaitlist(t, f.pool, tt, waiter)
 
-	p, after := f.release(t, tt, 1, events.FromHeld)
+	p, after := f.release(t, evt, tt, 1, events.FromHeld)
 	if len(p) != 1 || p[0].Status != orders.Paid || p[0].ExpiresAt != nil || counters(after) != [3]int{2, 0, 0} {
 		t.Fatalf("free promotion: %+v %v", p, counters(after))
 	}
@@ -165,7 +165,7 @@ func TestReleaseNeverPromotesForCancelledEvent(t *testing.T) {
 	evt := dbtest.Event(t, f.pool, org, events.Cancelled)
 	tt := dbtest.TicketType(t, f.pool, evt, 2500, 2, 2, 0)
 	dbtest.JoinWaitlist(t, f.pool, tt, dbtest.User(t, f.pool))
-	p, after := f.release(t, tt, 2, events.FromSold)
+	p, after := f.release(t, evt, tt, 2, events.FromSold)
 	if len(p) != 0 || counters(after) != [3]int{0, 0, 2} {
 		t.Fatalf("cancelled: %+v %v", p, counters(after))
 	}
