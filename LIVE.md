@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 11:32 AM**
+**Last updated: 11:34 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -96,7 +96,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 11 | Cover images | Junior | #9 | **merged 11:30** on Wren\'s read of the diff; its hidden tests need piece 3\'s event routes before they can run |
 | 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | building since 11:17 |
 | 13 | Load seed, p95 run, indexes | Junior | | last |
-| H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), ten files, 131 tests | Wren | | written; hardening as pieces land |
+| H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), eleven files, 139 tests | Wren | | written; hardening as pieces land |
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
@@ -106,7 +106,11 @@ See `DECISIONS.md` (D1 to D7 so far: Go + Postgres, argon2id, in-process workers
 (none yet)
 
 ## Hidden test status
-**11:28, main at 3925181: 51 of 132 pass, no real failures.** Pieces 1 and 2 are green. The other 81 are waiting on routes from pieces 3 to 12. Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
+**11:33, main at de5658d: 139 planned, 132 run, 44 passed, 81 failed, 7 skipped, 7 blocked.** Every one of the 81 failures is a route that has not landed yet (pieces 3 to 12); none is a wrong answer from code that exists. The 7 skipped are timing and webhook-delivery tests that only run on the fast instance. The 7 blocked are `test_11_tenant.py`, whose fixture needs event routes.
+
+**Correction (Wren, 11:33):** every score posted before this one was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner is fixed and now prints planned, run, passed, failed, skipped and blocked separately.
+
+Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
 
 Kills so far: the login lock started at 10 failures instead of after 10 (D5, fixed in #7); a plain-text 431 on oversized headers (fixed in #5, open).
 

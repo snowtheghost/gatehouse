@@ -1,12 +1,21 @@
-"""Run every hidden test and print one line per file. Usage: BASE_URL=http://host:port python3 run.py [pattern]"""
+"""Run every hidden test and print one honest line. Usage: BASE_URL=http://host:port python3 run.py [pattern]
+
+A class or module fixture that fails (setUpClass, setUpModule) stops its tests from running at all.
+Those are reported as "blocked", never subtracted from the tests that did run."""
 import sys
 import unittest
 
 if __name__ == "__main__":
     pattern = sys.argv[1] if len(sys.argv) > 1 else "test_*.py"
     suite = unittest.defaultTestLoader.discover(".", pattern=pattern)
+    planned = suite.countTestCases()
     result = unittest.TextTestRunner(verbosity=1).run(suite)
-    total = result.testsRun
-    bad = len(result.failures) + len(result.errors)
-    print("HIDDEN TESTS: %d run, %d passed, %d failed" % (total, total - bad, bad))
-    sys.exit(1 if bad else 0)
+    fixture_errors = [e for e in result.errors if type(e[0]).__name__ == "_ErrorHolder"]
+    test_errors = len(result.errors) - len(fixture_errors)
+    failed = len(result.failures) + test_errors
+    skipped = len(result.skipped)
+    passed = result.testsRun - failed - skipped
+    blocked = planned - result.testsRun
+    print("HIDDEN TESTS: %d planned, %d run, %d passed, %d failed, %d skipped, %d blocked by %d failed fixture(s)"
+          % (planned, result.testsRun, passed, failed, skipped, blocked, len(fixture_errors)))
+    sys.exit(1 if (failed or blocked) else 0)
