@@ -13,6 +13,8 @@ const (
 	InvalidCard          = "invalid_card"
 	MaxPerOrderExceeded  = "max_per_order_exceeded"
 	UnsupportedMediaType = "unsupported_media_type"
+	TeamTooDeep          = "team_too_deep" // Addendum A
+	TeamCycle            = "team_cycle"    // Addendum A
 	// 401
 	Unauthenticated = "unauthenticated"
 	// 402
@@ -39,6 +41,7 @@ const (
 	AlreadyOnWaitlist   = "already_on_waitlist"
 	AlreadyCheckedIn    = "already_checked_in"
 	TicketVoid          = "ticket_void"
+	TeamNotEmpty        = "team_not_empty" // Addendum A (it reuses already_member above)
 	// 413
 	PayloadTooLarge = "payload_too_large"
 	// 429

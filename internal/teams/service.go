@@ -171,7 +171,7 @@ func (s *Service) Delete(ctx context.Context, orgID, teamID string) error {
 			return err
 		}
 		if has {
-			return apperr.New(CodeNotEmpty, "the team still has child teams or events")
+			return apperr.New(apperr.TeamNotEmpty, "the team still has child teams or events")
 		}
 		return s.store.DeleteTeam(ctx, tx, orgID, teamID)
 	})

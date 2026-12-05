@@ -46,13 +46,6 @@ const (
 	MemberRole = "member"
 )
 
-// The error codes Addendum A adds (already_member is the base spec's).
-const (
-	CodeTooDeep  = "team_too_deep"
-	CodeCycle    = "team_cycle"
-	CodeNotEmpty = "team_not_empty"
-)
-
 const (
 	// MaxDepth is the deepest level a team may sit at; a root team is level 1.
 	MaxDepth = 5
@@ -129,7 +122,7 @@ func CheckMove(t Tree, id, parentID string) error {
 		return nil // a root can't be in a cycle, and the subtree only gets shallower or stays
 	}
 	if t.inSubtree(parentID, id) {
-		return apperr.New(CodeCycle, "a team cannot be moved under itself or one of its descendants")
+		return apperr.New(apperr.TeamCycle, "a team cannot be moved under itself or one of its descendants")
 	}
 	if t.depth(parentID)+t.height(id) > MaxDepth {
 		return tooDeep()
@@ -138,7 +131,7 @@ func CheckMove(t Tree, id, parentID string) error {
 }
 
 func tooDeep() error {
-	return apperr.New(CodeTooDeep, "teams nest at most %d levels deep", MaxDepth)
+	return apperr.New(apperr.TeamTooDeep, "teams nest at most %d levels deep", MaxDepth)
 }
 
 // Scope is what one org member covers and leads in one org (Addendum A, "Words used

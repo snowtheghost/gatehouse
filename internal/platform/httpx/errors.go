@@ -14,7 +14,7 @@ import (
 
 var statusByCode = map[string]int{
 	apperr.Validation: 400, apperr.InvalidLocalTime: 400, apperr.InvalidCard: 400,
-	apperr.MaxPerOrderExceeded: 400, apperr.UnsupportedMediaType: 400,
+	apperr.MaxPerOrderExceeded: 400, apperr.UnsupportedMediaType: 400, apperr.TeamTooDeep: 400, apperr.TeamCycle: 400,
 	apperr.Unauthenticated: 401,
 	apperr.PaymentDeclined: 402,
 	apperr.Forbidden:       403,
@@ -24,6 +24,7 @@ var statusByCode = map[string]int{
 	apperr.SoldOut: 409, apperr.SalesClosed: 409, apperr.IdempotencyConflict: 409,
 	apperr.InvalidOrderState: 409, apperr.AlreadyRefunded: 409, apperr.TicketCheckedIn: 409,
 	apperr.NotSoldOut: 409, apperr.AlreadyOnWaitlist: 409, apperr.AlreadyCheckedIn: 409, apperr.TicketVoid: 409,
+	apperr.TeamNotEmpty:    409,
 	apperr.PayloadTooLarge: 413,
 	apperr.RateLimited:     429,
 }
