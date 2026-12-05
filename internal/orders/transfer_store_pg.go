@@ -46,10 +46,13 @@ func (PG) LockTicketHeldBy(ctx context.Context, q db.Q, orgID, eventID, ticketID
 
 // MoveTicket is conditional on the state the caller just checked under the lock (valid,
 // under the limit), so it can never move a void, checked-in or used-up ticket. holder_name
-// is cleared: it was the previous holder's, and the recipient's name is not known.
+// becomes the name on the recipient's account (users are global, not per org, and one per
+// email without case: users_email_lower_key), or blank when they have none. The previous
+// holder's name never stays.
 func (PG) MoveTicket(ctx context.Context, q db.Q, orgID, ticketID, toEmail, code string) (Ticket, error) {
 	return scanTicket(q.QueryRow(ctx, `UPDATE tickets AS t
-		SET holder_email = $3, holder_name = '', code = $4, transfer_count = t.transfer_count + 1
+		SET holder_email = $3, code = $4, transfer_count = t.transfer_count + 1,
+			holder_name = COALESCE((SELECT u.name FROM users u WHERE lower(u.email) = lower($3)), '')
 		WHERE t.id = $1 AND t.org_id = $2 AND t.status = 'valid' AND t.transfer_count < $5
 		RETURNING `+ticketCols, ticketID, orgID, toEmail, code, MaxTransfers))
 }
