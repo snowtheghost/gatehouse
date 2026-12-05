@@ -107,4 +107,4 @@ Nine files in `hidden-tests/` cover the whole base spec; the rule-by-rule map is
 
 ## Fallbacks and people
 - If a model login runs low, Junior moves it (alerts at 20%, 5% and empty). Order: heyitsairy, then general, then general's reset.
-- The app is deployed from main on our own box; load tests aim there.
+- The app is deployed on our own box (nest-02). Port 18080: merged main, spec defaults (load runs and probes aim here). Port 18081: the same main with `ORDER_HOLD_SECONDS=3` and fast webhook retries, for timing tests. Port 18082: the PR Wren is checking before merge.
