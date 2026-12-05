@@ -171,19 +171,44 @@ func TestOrderPromoExhaustedAndAlreadyUsed(t *testing.T) {
 	ordCreated(t, ordPost(t, base, a, w.eventID, ordKey(), ordItems(w.ttID, 1)))
 }
 
+// prSpread adds ticket types to w's event until it has n (quantity 50 each) and returns all
+// their ids. Orders racing on one ticket type queue on its row lock before they reach the
+// promo row, which would hide a missing promo lock; spread over n types, only the promo row
+// lock stands between them (seen: without FOR UPDATE on it, these tests go red only when
+// spread).
+func prSpread(t *testing.T, w ordWorld, n int) []string {
+	t.Helper()
+	tts := []string{w.ttID}
+	for len(tts) < n {
+		tts = append(tts, ordNewTT(t, w.base, w.owner, w.orgID, w.eventID, map[string]any{"name": "T", "quantity": 50}))
+	}
+	return tts
+}
+
+// prRemainingSum is the remaining of every ticket type in tts.
+func prRemainingSum(t *testing.T, w ordWorld, tts []string) int {
+	t.Helper()
+	sum := 0
+	for _, tt := range tts {
+		sum += ordRemaining(t, w.base, w.eventID, tt)
+	}
+	return sum
+}
+
 // "max_redemptions must never be exceeded ... even when many orders with the same code
-// arrive at once." 50 users at once on max_redemptions 10: exactly 10 win, the other 40 get
-// 409 promo_code_exhausted, never a 500.
+// arrive at once." 50 users at once on max_redemptions 10, over 10 ticket types: exactly 10
+// win, the other 40 get 409 promo_code_exhausted, never a 500.
 func TestOrderPromoRaceMaxRedemptions(t *testing.T) {
 	base := baseURL(t)
-	w := ordNewWorld(t, base, map[string]any{"quantity": 200})
+	w := ordNewWorld(t, base, map[string]any{"quantity": 50})
+	tts := prSpread(t, w, 10)
 	p := prMust(t, w, map[string]any{"max_redemptions": 10})
 	const n = 50
 	tokens := make([]string, n)
 	for i := range tokens {
 		_, _, tokens[i] = newUser(t, base)
 	}
-	rs, errs := ordParallel(n, func(i int) (resp, error) { return prOrder(w, tokens[i], w.ttID, 2, p["code"]) })
+	rs, errs := ordParallel(n, func(i int) (resp, error) { return prOrder(w, tokens[i], tts[i%len(tts)], 2, p["code"]) })
 	won, lost := 0, 0
 	for i, r := range rs {
 		if errs[i] != nil {
@@ -204,21 +229,22 @@ func TestOrderPromoRaceMaxRedemptions(t *testing.T) {
 	if got := prRedemptions(t, w, p["id"].(string)); got != 10 {
 		t.Fatalf("redemptions %d, want 10", got)
 	}
-	if left := ordRemaining(t, base, w.eventID, w.ttID); left != 200-20 {
-		t.Fatalf("remaining %d, want 180: a losing order held units", left)
+	if left := prRemainingSum(t, w, tts); left != 500-20 {
+		t.Fatalf("remaining %d, want 480: a losing order held units", left)
 	}
 }
 
 // "a user must never redeem a code twice, even when many orders with the same code arrive
-// at once." One user, 20 orders at once under 20 keys: exactly one wins, 19 get 409
-// promo_code_already_used.
+// at once." One user, 20 orders at once under 20 keys, over 10 ticket types: exactly one
+// wins, 19 get 409 promo_code_already_used.
 func TestOrderPromoRaceOneUser(t *testing.T) {
 	base := baseURL(t)
-	w := ordNewWorld(t, base, map[string]any{"quantity": 100})
+	w := ordNewWorld(t, base, map[string]any{"quantity": 50})
+	tts := prSpread(t, w, 10)
 	p := prMust(t, w, nil)
 	_, _, buyer := newUser(t, base)
 	const n = 20
-	rs, errs := ordParallel(n, func(i int) (resp, error) { return prOrder(w, buyer, w.ttID, 1, p["code"]) })
+	rs, errs := ordParallel(n, func(i int) (resp, error) { return prOrder(w, buyer, tts[i%len(tts)], 1, p["code"]) })
 	won, used := 0, 0
 	for i, r := range rs {
 		if errs[i] != nil {
@@ -239,8 +265,8 @@ func TestOrderPromoRaceOneUser(t *testing.T) {
 	if got := prRedemptions(t, w, p["id"].(string)); got != 1 {
 		t.Fatalf("redemptions %d, want 1", got)
 	}
-	if left := ordRemaining(t, base, w.eventID, w.ttID); left != 99 {
-		t.Fatalf("remaining %d, want 99", left)
+	if left := prRemainingSum(t, w, tts); left != 499 {
+		t.Fatalf("remaining %d, want 499", left)
 	}
 }
 
@@ -248,7 +274,8 @@ func TestOrderPromoRaceOneUser(t *testing.T) {
 // a PATCH that succeeded saw at most that many, and every later order sees the new limit.
 func TestOrderPromoRacePatchMax(t *testing.T) {
 	base := baseURL(t)
-	w := ordNewWorld(t, base, map[string]any{"quantity": 200})
+	w := ordNewWorld(t, base, map[string]any{"quantity": 50})
+	tts := prSpread(t, w, 10)
 	p := prMust(t, w, nil)
 	id := p["id"].(string)
 	const n = 30
@@ -263,7 +290,7 @@ func TestOrderPromoRacePatchMax(t *testing.T) {
 		if i > n/3 {
 			i--
 		}
-		return prOrder(w, tokens[i], w.ttID, 1, p["code"])
+		return prOrder(w, tokens[i], tts[i%len(tts)], 1, p["code"])
 	})
 	patched := false
 	for i, r := range rs {
