@@ -1,6 +1,6 @@
 # Security map
 
-Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:19 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:30 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
 
 Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
 
@@ -38,7 +38,12 @@ Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through
 | Card numbers (T10) | `internal/payments/card.go`, `ParseCard` | The full number never leaves the request handler. Only the last four digits are stored, and a declined payment rolls back, so nothing of that card is kept. Checked at 12:18: no full card number in the app logs or in a full database dump after 62 paid orders |
 | Expired holds | `internal/orders/service.go`, `ExpireDue`; `store_pg.go`, `ClaimExpired` | A worker expires orders past `expires_at` one per transaction with `SKIP LOCKED`; pay and cancel refuse by `expires_at` itself, so a late pay cannot slip in before the worker runs |
 
-Refunds, the ledger route and event cancellation are not on main yet. Their rows are added here when they land.
+| Refunds happen once | `internal/payments/refunds_service.go`, `Refund`; `refunds_store_pg.go` | The order row is locked first, so refunds of one order run one at a time; the idempotency key is claimed in the same transaction; every named ticket is locked and checked before anything changes; each query is scoped to the org and the order |
+| Refunds and the ledger are the owner's only | `internal/payments/refunds_http.go` | Both routes go through the org wrapper with the owner-only role: 404 for a non-member or an order of another org, 403 for staff |
+| Ledger entries are written in one place | `internal/payments/service.go`, `AppendLedger` | Payments and refunds both append through it, inside the transaction of the action; the database triggers refuse any change to an existing row |
+| Ledger summary | `internal/payments/refunds_store_pg.go`, `LedgerSums` | Computed in SQL over the whole org in one statement, scoped to the org by parameter |
+
+Event cancellation is not on main yet. Its row is added here when it lands.
 
 ## Input and output
 

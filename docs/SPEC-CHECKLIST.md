@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 12:19 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 12:30 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -62,12 +62,12 @@ States (updated 12:19 PM by Wren, from runs against main): `green` means every c
 | P4 | Lines for one ticket type are summed; over `max_per_order` is `400 max_per_order_exceeded` | 4 | 05 | green |
 | P5 | Outside the sales window or after start is `409 sales_closed` | 4 | 05 | part: sales window checked; an event that has started not checked |
 | P6 | Holds for `ORDER_HOLD_SECONDS`, returns `expires_at` | 4 | 05 | green |
-| P7 | A total of 0 is created `paid`, tickets issued, no ledger entry | 4 | 05 | part: created paid with tickets; the no-ledger clause waits on the ledger |
+| P7 | A total of 0 is created `paid`, tickets issued, no ledger entry | 4 | 05 | green |
 | P8 | `Idempotency-Key` required, 1 to 255 printable ASCII, per user, kept 24 h; same body replays the response; line order and splits don't matter; different body is `409 idempotency_conflict`; a failed request doesn't use the key; concurrent same key makes one order | 4 | 05, 09 | green, except the 24 h retention, which is not tested |
 | P9 | Cards: 4242... pays; 4000...0002 is `402 payment_declined` and stays pending; anything else `400 invalid_card` | 5 | 05 | green |
 | P10 | Paying a non-pending order is `409 invalid_order_state`; never charge or issue twice | 5 | 05, 09 | green |
 | P11 | Never store or log the full card number | 5 | review | green: no response carries the full number (audit 3, Airy); at 12:18 Wren searched the app logs and a full database dump of main (62 paid orders) and of the fast instance for both test card numbers: 0 matches |
-| P12 | Payment writes one `payment` ledger entry for the total and one ticket per unit | 5 | 05 | part: one ticket per unit checked; the ledger entry waits on the ledger route |
+| P12 | Payment writes one `payment` ledger entry for the total and one ticket per unit | 5 | 05 | green |
 | P13 | Expiry: past `expires_at` becomes `expired`, inventory released; pay or cancel after `expires_at` is `409 invalid_order_state` even if it still shows pending | 4, 5 | 05 (short hold) | green (fast instance, audit 3 and the expiry probes) |
 | P14 | Cancel a pending order releases at once; cancelling a non-pending order is `409 invalid_order_state` | 5 | 05 | green |
 | P15 | Ticket `code` has at least 128 random bits; `holder_email` defaults to the buyer | 5 | 05 | green |
@@ -77,29 +77,29 @@ States (updated 12:19 PM by Wren, from runs against main): `green` means every c
 ## Refunds, ledger, waitlist
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| R1 | Refund specific tickets of a `paid` or `partially_refunded` order (else `409 invalid_order_state`), owner only | 6 | 06 | - |
-| R2 | Refunded tickets become `void`, inventory released; order becomes `refunded` or `partially_refunded` | 6 | 06 | - |
-| R3 | Ticket from another order is 400; already void is `409 already_refunded`; checked-in is `409 ticket_checked_in`; any failure refunds nothing | 6 | 06 | - |
-| R4 | Refunds are idempotent by key | 6 | 06 | - |
-| R5 | Each refund writes one `refund` ledger entry and fires `order.refunded` | 6 | 06, 08 | - |
-| L1 | Ledger: paginated, append-only, `summary {gross_cents, refunded_cents, net_cents}` covering the whole org on every page; owner only | 6 | 06 | - |
-| L2 | Gross equals every order ever paid; refunded equals every ticket voided by refund or event cancel; holds after concurrent buying and refunding | 6, 8 | 06, 09 | - |
+| R1 | Refund specific tickets of a `paid` or `partially_refunded` order (else `409 invalid_order_state`), owner only | 6 | 06 | green |
+| R2 | Refunded tickets become `void`, inventory released; order becomes `refunded` or `partially_refunded` | 6 | 06 | green |
+| R3 | Ticket from another order is 400; already void is `409 already_refunded`; checked-in is `409 ticket_checked_in`; any failure refunds nothing | 6 | 06 | green |
+| R4 | Refunds are idempotent by key | 6 | 06 | green |
+| R5 | Each refund writes one `refund` ledger entry and fires `order.refunded` | 6 | 06, 08 | part: one refund entry per refund checked (audit 4); `order.refunded` delivery is checked by test 08 on the fast instance |
+| L1 | Ledger: paginated, append-only, `summary {gross_cents, refunded_cents, net_cents}` covering the whole org on every page; owner only | 6 | 06 | green |
+| L2 | Gross equals every order ever paid; refunded equals every ticket voided by refund or event cancel; holds after concurrent buying and refunding | 6, 8 | 06, 09 | part: checked after refunds (audit 4, test 09 concurrent buying and refunding, Airy, Jan); the event cancel side is not built |
 | W1 | Join needs a published, not-started event and `remaining` 0 (`409 not_sold_out`); twice is `409 already_on_waitlist` | 7 | 06 | part: all checked except an event that has started |
 | W2 | Positions from 1, first come first served, close up when someone leaves or is promoted; leaving when not on the list is 404; `GET .../waitlist/me` | 7 | 06 | green |
-| W3 | Released inventory promotes the first in line into a `pending` order for 1 ticket (or `paid` if free), removes them, fires `waitlist.promoted`; one person per unit; a failed promotion passes to the next | 7 | 06, 09 | part: promotion on cancel and on expiry, removal, next in line after a lapse all checked; the free ticket type case and `waitlist.promoted` delivery not checked |
+| W3 | Released inventory promotes the first in line into a `pending` order for 1 ticket (or `paid` if free), removes them, fires `waitlist.promoted`; one person per unit; a failed promotion passes to the next | 7 | 06, 09 | green, except `waitlist.promoted` delivery, which is checked by test 08 on the fast instance |
 | W4 | Released inventory returns to public sale only when the waitlist is empty | 7 | 06 | green |
 
 ## Check-in, attendees, CSV, covers
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| K1 | Check-in sets `checked_in` and `checked_in_at`; second is `409 already_checked_in`; exactly one of two simultaneous scans wins | 9 | 07, 09 | part: check-in and the second 409 checked on main (audit 2); the simultaneous scan test needs pay |
-| K2 | Void ticket is `409 ticket_void`; unknown code or another event's ticket is 404 | 9 | 07 | part: unknown code and another event's ticket are 404; void needs refunds |
+| K1 | Check-in sets `checked_in` and `checked_in_at`; second is `409 already_checked_in`; exactly one of two simultaneous scans wins | 9 | 07, 09 | green (audit 2, and test 09 simultaneous scans) |
+| K2 | Void ticket is `409 ticket_void`; unknown code or another event's ticket is 404 | 9 | 07 | green |
 | K3 | Attendee list with `?q=` on name or email, case-insensitive substring, `%` and `_` literal | 9 | 07 | green |
-| V1 | CSV import: `email,name,ticket_type` with header, UTF-8; each valid row issues a complimentary ticket (no order, no ledger) | 10 | 07 | part: tickets issued with no order; the no-ledger clause waits on the ledger |
+| V1 | CSV import: `email,name,ticket_type` with header, UTF-8; each valid row issues a complimentary ticket (no order, no ledger) | 10 | 07 | green |
 | V2 | Invalid rows skipped and reported `{row, reason}` (rows count from 1); valid rows still import | 10 | 07 | green |
 | V3 | Needing more than `remaining` rejects the whole import with `409 sold_out` | 10 | 07 | green |
 | V4 | Over 1 MB or over 1,000 data rows is `413 payload_too_large` | 10 | 07 | green |
-| V5 | CSV export: `ticket_id,email,name,ticket_type,status,checked_in_at`, every ticket in every status, safe in Excel and Sheets | 10 | 07 | part: columns, every ticket, formula safety checked; only `valid` tickets were in the export |
+| V5 | CSV export: `ticket_id,email,name,ticket_type,status,checked_in_at`, every ticket in every status, safe in Excel and Sheets | 10 | 07 | green |
 | M1 | Cover upload: PNG and JPEG only by content (`400 unsupported_media_type`), over 5 MB is 413, replaces the old one | 11 | 07 | green |
 | M2 | Cover served with the right `Content-Type`, for published events; `cover_url` on events, null when none | 11 | 07 | green |
 
@@ -119,7 +119,7 @@ States (updated 12:19 PM by Wren, from runs against main): `green` means every c
 ## Non-functional
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| N1 | p95 under 500 ms with 50 clients on public event list and detail, order detail, org order list, attendee list, ledger, order creation; org with 100 events, 10,000 tickets, 5,000 ledger entries | 13 | Junior's load run | - |
+| N1 | p95 under 500 ms with 50 clients on public event list and detail, order detail, org order list, attendee list, ledger, order creation; org with 100 events, 10,000 tickets, 5,000 ledger entries | 13 | Junior's load run | part: Wren ran the load tooling on a copy of main at 12:25 with the spec's dataset, 50 clients, 60 s: every named route p95 under 90 ms. Junior measured the worst case for order creation (all 50 clients on one ticket type) at 290 to 545 ms; a fix is being tried |
 | N2 | No secrets in logs or in responses where they don't belong | all | review | - |
 | N3 | No hardcoded credentials; config from compose environment | 1 | review | - |
 

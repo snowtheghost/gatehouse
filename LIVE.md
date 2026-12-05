@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:27 PM**
+**Last updated: 12:30 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -97,12 +97,12 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 10 | CSV import and export, safe for Excel | Junior | #12 | **merged 11:52**, built and run on main first; import limits and bad-request tests green, the rest need orders |
 | 11 | Cover images | Junior | #9, #13 | **merged 11:30**, D7 fix merged 11:38; all 5 cover tests green on main |
 | 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | #14 | **merged 11:47**; registration tests green on main; delivery tests need orders (piece 4) |
-| 13 | Load seed, p95 run, indexes | Junior | #20 | **merged 12:25** (tooling only, no app code; Wren checked it builds). Junior measured every named route under 90 ms p95; the worst case for order creation, all 50 clients on one ticket type, swung 290 to 545 ms. A narrow fix is being tried (see D10 when it lands). Wren is re-measuring on a copy of main |
+| 13 | Load seed, p95 run, indexes | Junior | #20 | **merged 12:25** (tooling only, no app code; Wren checked it builds). Junior measured every named route under 90 ms p95; the worst case for order creation, all 50 clients on one ticket type, swung 290 to 545 ms. A narrow fix is being tried. Wren ran the seeder and the 60 second, 50 client run on a copy of main at 12:25: every named route passed, the slowest p95 being order creation at 87 ms and the ledger at 65 ms; Wren did not measure the one-ticket-type worst case |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), eleven files, 139 tests | Wren | | written; hardening as pieces land |
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D9 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (D1 to D10 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 (none yet)
@@ -119,8 +119,9 @@ See `DECISIONS.md` (D1 to D9 so far: Go + Postgres, argon2id, in-process workers
 - Part 1, `hidden-tests/audit_spec.py` (runtime contract, pagination, auth, orgs and members, events and ticket types, covers): 129 checks, 128 pass on main at 11:59. The one miss is the event cancel route, not built yet. It found D8.
 - Part 2, `hidden-tests/audit_spec_2.py` (order creation and reads, idempotency, check-in, attendees, CSV import and export, waitlist join and leave, webhook registration): 92 checks, 92 pass on main at 12:08. Paid tickets come from free orders, so check-in is exercised without the pay route.
 - Part 3, `hidden-tests/audit_spec_3.py` (who can pay or cancel, the mock cards, paying twice, cancellation, promotion of the waitlist on cancel, and on the fast instance the rules about an order past `expires_at`): 42 of 42 on main and 46 of 46 on the fast instance at 12:17.
+- Part 4, `hidden-tests/audit_spec_4.py` (refunds, the ledger and its summary, void tickets at the door, promotion on refund including the free ticket case, export statuses): 49 of 49 on main at 12:29.
 - Expiry from outside (Wren and Jan, separately, 12:13 on the fast instance): an unpaid order expires, its seat goes to the first person on the waitlist and not to the public, and it returns to public sale once the list is empty.
-- Not covered by any of these: refunds, the ledger (including the payment entry a payment writes), event cancel, void tickets, promotion on a free ticket type, webhook delivery; the 24 hour token expiry and key retention (read in the code, not waited out); the cold start on a clean machine with nothing cached.
+- Not covered by any of these: event cancel (not built); webhook delivery (covered by `test_08` on the fast instance, not by an audit); the 24 hour token expiry and key retention (read in the code, not waited out); the cold start on a clean machine with nothing cached.
 - Restart (Wren, 12:20, a copy of main): after `docker compose restart` a paid order, its tickets, a pending order, a token, a cursor and an idempotency key all still worked. After `down -v` and `up` everything was gone. With images already built, `up` on an empty volume was healthy in about 3 seconds.
 
 **Correction (Wren, 11:33):** every score posted before 11:33 was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner now prints planned, run, passed, failed, skipped and blocked separately.
