@@ -74,3 +74,103 @@ func (PG) AddCounters(ctx context.Context, q db.Q, ttID string, dSold, dHeld int
 		ttID, dSold, dHeld)
 	return err
 }
+
+func scanEvents(rows pgx.Rows, err error) ([]Event, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (PG) InsertEvent(ctx context.Context, q db.Q, e Event) (Event, error) {
+	return scanEvent(q.QueryRow(ctx, `INSERT INTO events AS e
+		(id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+eventCols,
+		e.ID, e.OrgID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status))
+}
+
+// LockEvent takes the event row lock that serialises every change to the event and its
+// ticket types. FOR NO KEY UPDATE doesn't block orders' foreign-key checks on the event.
+func (PG) LockEvent(ctx context.Context, q db.Q, orgID, eventID string) (Event, error) {
+	return scanEvent(q.QueryRow(ctx, `SELECT `+eventCols+` FROM events e WHERE e.org_id = $1 AND e.id = $2
+		FOR NO KEY UPDATE`, orgID, eventID))
+}
+
+func (PG) UpdateEvent(ctx context.Context, q db.Q, orgID string, e Event) (Event, error) {
+	return scanEvent(q.QueryRow(ctx, `UPDATE events AS e SET title = $3, description = $4, timezone = $5,
+		starts_at_local = $6, ends_at_local = $7, starts_at = $8, ends_at = $9, status = $10, updated_at = now()
+		WHERE e.org_id = $1 AND e.id = $2 RETURNING `+eventCols,
+		orgID, e.ID, e.Title, e.Description, e.Timezone, e.StartsAtLocal, e.EndsAtLocal, e.StartsAt, e.EndsAt, e.Status))
+}
+
+func (PG) OrgEvents(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]Event, error) {
+	return scanEvents(q.Query(ctx, `SELECT `+eventCols+` FROM events e WHERE e.org_id = $1 AND e.seq > $2
+		ORDER BY e.seq LIMIT $3`, orgID, after, limit))
+}
+
+func (PG) PublishedEvents(ctx context.Context, q db.Q, orgSlug *string, after int64, limit int) ([]Event, error) {
+	if orgSlug == nil {
+		return scanEvents(q.Query(ctx, `SELECT `+eventCols+` FROM events e WHERE e.status = 'published' AND e.seq > $1
+			ORDER BY e.seq LIMIT $2`, after, limit))
+	}
+	return scanEvents(q.Query(ctx, `SELECT `+eventCols+` FROM events e JOIN orgs o ON o.id = e.org_id
+		WHERE o.slug = $1 AND e.status = 'published' AND e.seq > $2 ORDER BY e.seq LIMIT $3`, *orgSlug, after, limit))
+}
+
+func (PG) PublishedEvent(ctx context.Context, q db.Q, eventID string) (Event, error) {
+	return scanEvent(q.QueryRow(ctx, `SELECT `+eventCols+` FROM events e WHERE e.id = $1 AND e.status = 'published'`, eventID))
+}
+
+func (PG) HasTicketTypes(ctx context.Context, q db.Q, eventID string) (bool, error) {
+	var has bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ticket_types WHERE event_id = $1)`, eventID).Scan(&has)
+	return has, err
+}
+
+func (PG) TicketTypesOf(ctx context.Context, q db.Q, eventIDs []string) ([]TicketType, error) {
+	rows, err := q.Query(ctx, `SELECT `+ttCols+` FROM ticket_types t JOIN events e ON e.id = t.event_id
+		WHERE t.event_id = ANY($1) ORDER BY t.seq`, eventIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TicketType
+	for rows.Next() {
+		t, err := scanTT(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// InsertTicketType inserts t under its event only if that event belongs to orgID.
+func (PG) InsertTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) {
+	err := q.QueryRow(ctx, `INSERT INTO ticket_types
+		(id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end)
+		SELECT $1, e.id, $4, $5, $6, $7, $8, $9 FROM events e WHERE e.id = $2 AND e.org_id = $3
+		RETURNING seq, created_at`,
+		t.ID, t.EventID, orgID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd).Scan(&t.Seq, &t.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, errNoRows
+	}
+	t.OrgID = orgID
+	return t, err
+}
+
+func (PG) UpdateTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) {
+	return scanTT(q.QueryRow(ctx, `UPDATE ticket_types AS t SET name = $3, price_cents = $4, quantity = $5,
+		max_per_order = $6, sales_start = $7, sales_end = $8, updated_at = now()
+		FROM events e WHERE e.id = t.event_id AND e.org_id = $1 AND t.id = $2 RETURNING `+ttCols,
+		orgID, t.ID, t.Name, t.PriceCents, t.Quantity, t.MaxPerOrder, t.SalesStart, t.SalesEnd))
+}
