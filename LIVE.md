@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 3:02 PM**
+**Last updated: 3:22 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -102,7 +102,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D43 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D44: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 **Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 and D21 to D23 in `DECISIONS.md`. **All of addendum A is merged and green on main as of 1:42** (178 run, 169 pass, 0 fail, 9 skip on defaults; 50 of 50 on the fast instance). Justin was asked at 1:43 to get the last addendum from the host. Jan's lock so a refund cannot cross an event changing teams went in as #33. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
@@ -129,7 +129,8 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 | F2 | Promo: a user's own redemption outranks the cap (D24 as changed) | Junior | #43 | **merged 2:41**. Built on main first: 231 pass, and the only 2 red are Wren's new tests for D37, which wait on F3 |
 | F3 | A seated order's items carry their seats (D37) | Junior | #44 | **merged 2:51**. Built on main both ways first: 233 pass on defaults and 117 of 119 on the fast build; the only 2 red are Wren's tests for F4. Audits clean. The labels are stored on the item, so an order still names its seats after it expires or is refunded |
 | F4 | From the line-by-line audit (Fable, 2:40): seats are checked before the promo claim (D24), and a replay returns the stored response whatever has changed since (D43) | Junior | #45 | **merged 2:58**. Built on main both ways first: 235 pass, 0 fail on defaults; 119 of 119 on the fast build; five audits and the cancel race clean; Airy's probe with the replay check passes (#46). Read: the key lookup is bound to the user and the event |
-| F5 | From the same audit (2:52): after the test suite and then the load data, the ledger summary took 1.5 to 3.6 seconds, because Postgres switched its prepared statement to a generic plan. Fix: plan with the real values | Junior | | building, with a failing-first test and a 50 client load run |
+| F5 | From the same audit (2:52): after the test suite and then the load data, the ledger summary took seconds, because Postgres switched its prepared statement to a generic plan. Fix: every connection plans with the real values, plus an index on the ledger's order id | Junior | #48 | **merged 3:21**. Wren built it on main with F6, ran the full suite on it (235 pass, 0 fail; 119 of 119 fast; audits and the cancel race clean), then seeded the load data onto that same used database: ledger alone p95 8 ms; at 50 clients every route's p95 under 200 ms (ledger 194, order create 190) |
+| F6 | From the same audit (3:07): a refund reusing a key with an invalid ticket list answered 409 where the spec's order says 400 (D44) | Junior | #47 | **merged 3:21**, built and run together with F5. Wren's test for it was red on main and green on this build |
 | J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
 
 Lock rules for B (Junior): seats change only under the ticket type lock orders already take; the promo row locks last, after ticket types, on create, expiry and cancel alike; a transfer locks only its ticket row, the row check-in and refund already lock.
