@@ -63,17 +63,15 @@ func (s *Refunds) Order(ctx context.Context, orgID, orderID, userID string, role
 // userID does not cover the event (rule 8), 403 when they cover it but do not lead it (a
 // member, staff in no team, or an event with no team); nil for its leads and every owner.
 func (s *Refunds) mayRefund(ctx context.Context, q db.Q, orgID, userID string, role httpx.Role, eventID string) error {
-	ev, err := s.events.EventInOrg(ctx, q, orgID, eventID)
+	sc, err := s.teams.ScopeFor(ctx, q, orgID, userID, role)
 	if err != nil {
 		return err
 	}
-	sc, err := s.teams.ScopeFor(ctx, q, orgID, userID, role)
-	switch {
-	case err != nil:
+	ev, err := s.events.EventForScope(ctx, q, sc, orgID, eventID) // T2's scoped loader: not covered is 404
+	if err != nil {
 		return err
-	case !sc.Covers(ev.TeamID):
-		return apperr.NotFoundf("order")
-	case !sc.Leads(ev.TeamID):
+	}
+	if !sc.Leads(ev.TeamID) {
 		return apperr.ForbiddenErr()
 	}
 	return nil
