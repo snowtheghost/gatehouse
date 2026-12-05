@@ -81,7 +81,7 @@ func run() error {
 	attendeesSvc := attendees.NewService(pool, attendees.PG{}, eventsSvc)
 	paymentsSvc := payments.NewService(pool, payments.PG{}, ordersSvc, webhooksSvc)
 	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc)
-	refundsSvc := payments.NewRefunds(pool, payments.RefundPG{}, ordersSvc, eventsSvc, waitlistSvc, webhooksSvc)
+	refundsSvc := payments.NewRefunds(pool, payments.RefundPG{}, paymentsSvc, ordersSvc, eventsSvc, waitlistSvc, webhooksSvc)
 
 	// Routes.
 	p := httpx.NewPipeline(identity.Authenticator{Svc: identitySvc}, orgsSvc, httpx.NewCursors(cursorSecret))

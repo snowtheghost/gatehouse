@@ -19,18 +19,20 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
 
-// Refunds is the use cases of refunds and the ledger view (piece 6).
+// Refunds is the use cases of refunds and the ledger view (piece 6). Ledger entries are
+// written only through pay.AppendLedger (piece 5).
 type Refunds struct {
 	pool     *pgxpool.Pool
 	store    RefundStore
+	pay      *Service
 	orders   *orders.Service
 	events   *events.Service
 	waitlist *waitlist.Service
 	webhooks *webhooks.Service
 }
 
-func NewRefunds(pool *pgxpool.Pool, store RefundStore, ord *orders.Service, ev *events.Service, wl *waitlist.Service, wh *webhooks.Service) *Refunds {
-	return &Refunds{pool: pool, store: store, orders: ord, events: ev, waitlist: wl, webhooks: wh}
+func NewRefunds(pool *pgxpool.Pool, store RefundStore, pay *Service, ord *orders.Service, ev *events.Service, wl *waitlist.Service, wh *webhooks.Service) *Refunds {
+	return &Refunds{pool: pool, store: store, pay: pay, orders: ord, events: ev, waitlist: wl, webhooks: wh}
 }
 
 // refundIdemScope names refunds in the idempotency table (keys are per user and scope).
@@ -168,7 +170,7 @@ func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID str
 			return RefundView{}, err
 		}
 	}
-	if err := s.store.InsertRefundEntry(ctx, tx, orgID, ids.New(ids.Ledger), r); err != nil {
+	if err := s.pay.AppendLedger(ctx, tx, orgID, o.ID, EntryRefund, r.AmountCents); err != nil {
 		return RefundView{}, err
 	}
 	unvoided, err := s.store.CountUnvoidedTickets(ctx, tx, orgID, o.ID)

@@ -72,13 +72,6 @@ func (RefundPG) SetOrderStatus(ctx context.Context, q db.Q, orgID, orderID, stat
 	return err
 }
 
-// InsertRefundEntry only ever INSERTs: a refund adds a row and never edits a payment (T3).
-func (RefundPG) InsertRefundEntry(ctx context.Context, q db.Q, orgID, entryID string, r Refund) error {
-	_, err := q.Exec(ctx, `INSERT INTO ledger (id, org_id, order_id, refund_id, type, amount_cents)
-		VALUES ($1, $2, $3, $4, 'refund', $5)`, entryID, orgID, r.OrderID, r.ID, r.AmountCents)
-	return err
-}
-
 // LedgerPage uses the (org_id, seq) index.
 func (RefundPG) LedgerPage(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]LedgerEntry, error) {
 	rows, err := q.Query(ctx, `SELECT seq, id, order_id, type, amount_cents, created_at FROM ledger
@@ -95,8 +88,8 @@ func (RefundPG) LedgerPage(ctx context.Context, q db.Q, orgID string, after int6
 // LedgerSums is computed in SQL over the whole org in one statement (one snapshot).
 func (RefundPG) LedgerSums(ctx context.Context, q db.Q, orgID string) (int64, int64, error) {
 	var gross, refunded int64
-	err := q.QueryRow(ctx, `SELECT COALESCE(SUM(amount_cents) FILTER (WHERE type = 'payment'), 0),
-		COALESCE(SUM(amount_cents) FILTER (WHERE type = 'refund'), 0) FROM ledger WHERE org_id = $1`,
-		orgID).Scan(&gross, &refunded)
+	err := q.QueryRow(ctx, `SELECT COALESCE(SUM(amount_cents) FILTER (WHERE type = $2), 0),
+		COALESCE(SUM(amount_cents) FILTER (WHERE type = $3), 0) FROM ledger WHERE org_id = $1`,
+		orgID, EntryPayment, EntryRefund).Scan(&gross, &refunded)
 	return gross, refunded, err
 }

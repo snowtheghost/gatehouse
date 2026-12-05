@@ -32,14 +32,12 @@ func TestLedgerBalancesAfterBuyAndRefundStorm(t *testing.T) {
 	}
 
 	// 50 requests at once: per paid order, ticket 0 under two keys and tickets 1+2 twice
-	// under one key (40); and 10 new orders, each created then paid (pay route if it exists).
+	// under one key (40); and 10 new orders, each created then paid.
 	sameKey := make([]string, n)
 	for i := range sameKey {
 		sameKey[i] = ordKey()
 	}
-	newOrders := make([]string, n)
 	newTotals := make([]int64, n)
-	payRoute := make([]bool, n)
 	rs, errs := ordParallel(5*n, func(i int) (resp, error) {
 		o := before[i%n]
 		switch i / n {
@@ -61,20 +59,16 @@ func TestLedgerBalancesAfterBuyAndRefundStorm(t *testing.T) {
 		if err := json.Unmarshal(r.Body, &m); err != nil {
 			return r, err
 		}
-		newOrders[i%n], newTotals[i%n] = m.Order.ID, m.Order.TotalCents
-		payRoute[i%n], err = rfPayRoute(base, buyer, m.Order.ID)
-		return r, err
+		newTotals[i%n] = m.Order.TotalCents
+		return r, rfPay(base, buyer, m.Order.ID)
 	})
 	for i, err := range errs {
 		if err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
-	for i := 0; i < n; i++ {
-		if !payRoute[i] {
-			rfPaySQL(t, newOrders[i])
-		}
-		gross += newTotals[i]
+	for _, total := range newTotals {
+		gross += total
 	}
 
 	refundIDs := map[string]int64{} // distinct refunds that succeeded -> amount

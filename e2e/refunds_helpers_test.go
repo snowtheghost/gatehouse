@@ -1,12 +1,10 @@
 package e2e
 
 // Helpers for the refund and ledger tests (piece 6). Prefixed "rf" so they never clash with
-// other pieces' helpers in this package. Orders are placed through the API and paid through
-// POST /api/orders/{id}/pay (piece 5); while that route is not on main they are paid with
-// rfPaySQL, which does in the database what a payment does.
+// other pieces' helpers in this package. Orders are placed and paid through the API.
 
 import (
-	"strings"
+	"fmt"
 	"testing"
 )
 
@@ -17,58 +15,14 @@ type rfTicket struct {
 	Price            int64
 }
 
-// rfPayRoute pays orderID through the pay route. It reports false when the route does not
-// exist yet (piece 5 not on main). It never touches t, so it is safe from many goroutines.
-func rfPayRoute(base, buyer, orderID string) (bool, error) {
+// rfPay pays orderID through POST /api/orders/{id}/pay with the good card. It never touches
+// t, so it is safe from many goroutines.
+func rfPay(base, buyer, orderID string) error {
 	r, err := ordSend("POST", base+"/api/orders/"+orderID+"/pay", buyer, "", map[string]any{"card_number": rfCard})
-	if err != nil {
-		return false, err
+	if err == nil && r.Status != 200 {
+		err = fmt.Errorf("pay %s: %d %s", orderID, r.Status, r.Body)
 	}
-	if r.Status == 404 && strings.Contains(string(r.Body), "route not found") {
-		return false, nil
-	}
-	if r.Status != 200 {
-		return false, &rfStatusErr{r}
-	}
-	return true, nil
-}
-
-type rfStatusErr struct{ r resp }
-
-func (e *rfStatusErr) Error() string { return "pay: " + string(e.r.Body) }
-
-// rfPaySQL does what a successful payment does, in one transaction: pending -> paid, one
-// valid ticket per unit at its line's price, held -> sold, one payment ledger entry for the
-// total. Test-only, for as long as the pay route is not on main.
-func rfPaySQL(t *testing.T, orderID string) {
-	t.Helper()
-	evSQL(t, `BEGIN;
-UPDATE orders SET status = 'paid', paid_at = now(), card_last4 = '4242' WHERE id = $1 AND status = 'pending';
-INSERT INTO tickets (id, code, org_id, event_id, ticket_type_id, order_id, holder_email, holder_name, price_cents)
-	SELECT 'tkt_' || substr(md5(random()::text || clock_timestamp()::text), 1, 26),
-		upper(md5(random()::text) || md5(random()::text)), o.org_id, o.event_id, i.ticket_type_id, o.id,
-		u.email, u.name, i.unit_price_cents
-	FROM orders o JOIN order_items i ON i.order_id = o.id JOIN users u ON u.id = o.user_id
-		CROSS JOIN LATERAL generate_series(1, i.quantity)
-	WHERE o.id = $1;
-UPDATE ticket_types t SET held = t.held - i.quantity, sold = t.sold + i.quantity
-	FROM order_items i WHERE i.order_id = $1 AND t.id = i.ticket_type_id;
-INSERT INTO ledger (id, org_id, order_id, type, amount_cents)
-	SELECT 'led_' || substr(md5(random()::text || clock_timestamp()::text), 1, 26), org_id, id, 'payment', total_cents
-	FROM orders WHERE id = $1;
-COMMIT;`, orderID)
-}
-
-// rfPay pays buyer's pending order: the pay route when it exists, else rfPaySQL.
-func rfPay(t *testing.T, base, buyer, orderID string) {
-	t.Helper()
-	ok, err := rfPayRoute(base, buyer, orderID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		rfPaySQL(t, orderID)
-	}
+	return err
 }
 
 // rfBuy places buyer's order for qty tickets of w's ticket type, pays it and returns the
@@ -77,7 +31,9 @@ func rfBuy(t *testing.T, w ordWorld, buyer string, qty int) (string, int64, []rf
 	t.Helper()
 	o, _ := ordCreated(t, ordPost(t, w.base, buyer, w.eventID, ordKey(), ordItems(w.ttID, qty)))
 	id := o["id"].(string)
-	rfPay(t, w.base, buyer, id)
+	if err := rfPay(w.base, buyer, id); err != nil {
+		t.Fatal(err)
+	}
 	return id, int64(o["total_cents"].(float64)), rfTickets(t, w.base, buyer, id)
 }
 

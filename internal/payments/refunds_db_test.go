@@ -31,7 +31,7 @@ func TestRefundAllTickets(t *testing.T) {
 	wh := webhooks.NewService(pool, webhooks.PG{})
 	wl := waitlist.NewService(pool, waitlist.PG{}, ev, ord, wh)
 	ord.Wire(ev, wh, wl)
-	svc := payments.NewRefunds(pool, payments.RefundPG{}, ord, ev, wl, wh)
+	svc := payments.NewRefunds(pool, payments.RefundPG{}, payments.NewService(pool, payments.PG{}, ord, wh), ord, ev, wl, wh)
 
 	owner, buyer := dbtest.User(t, pool), dbtest.User(t, pool)
 	org, other := dbtest.Org(t, pool, owner), dbtest.Org(t, pool, dbtest.User(t, pool))

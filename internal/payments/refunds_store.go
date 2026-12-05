@@ -23,8 +23,6 @@ type RefundStore interface {
 	VoidTickets(ctx context.Context, q db.Q, orgID, orderID, refundID string, ticketIDs []string) (int, error)
 	CountUnvoidedTickets(ctx context.Context, q db.Q, orgID, orderID string) (int, error)
 	SetOrderStatus(ctx context.Context, q db.Q, orgID, orderID, status string) error
-	// InsertRefundEntry appends the refund's one ledger entry (the ledger is append-only, T3).
-	InsertRefundEntry(ctx context.Context, q db.Q, orgID, entryID string, r Refund) error
 	// LedgerPage lists orgID's entries oldest first: up to limit with seq > after.
 	LedgerPage(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]LedgerEntry, error)
 	// LedgerSums is the sum of orgID's payment entries and of its refund entries.
