@@ -31,3 +31,30 @@ func (PG) EventStatus(ctx context.Context, q db.Q, ttID string) (string, error) 
 	err := q.QueryRow(ctx, `SELECT e.status FROM ticket_types t JOIN events e ON e.id = t.event_id WHERE t.id = $1`, ttID).Scan(&st)
 	return st, err
 }
+
+// Insert relies on the unique key (ticket_type_id, user_id): joining twice inserts nothing,
+// even when two requests race.
+func (PG) Insert(ctx context.Context, q db.Q, ttID, userID string) (bool, error) {
+	tag, err := q.Exec(ctx, `INSERT INTO waitlist (ticket_type_id, user_id) VALUES ($1, $2)
+		ON CONFLICT (ticket_type_id, user_id) DO NOTHING`, ttID, userID)
+	return tag.RowsAffected() == 1, err
+}
+
+func (PG) Position(ctx context.Context, q db.Q, eventID, ttID, userID string) (int, bool, error) {
+	var pos int
+	err := q.QueryRow(ctx, `SELECT 1 + (SELECT count(*) FROM waitlist ahead
+			WHERE ahead.ticket_type_id = w.ticket_type_id AND ahead.seq < w.seq)
+		FROM waitlist w JOIN ticket_types t ON t.id = w.ticket_type_id
+		WHERE w.ticket_type_id = $1 AND w.user_id = $2 AND t.event_id = $3`, ttID, userID, eventID).Scan(&pos)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return pos, err == nil, err
+}
+
+func (PG) Delete(ctx context.Context, q db.Q, eventID, ttID, userID string) (bool, error) {
+	tag, err := q.Exec(ctx, `DELETE FROM waitlist w USING ticket_types t
+		WHERE t.id = w.ticket_type_id AND w.ticket_type_id = $1 AND w.user_id = $2 AND t.event_id = $3`,
+		ttID, userID, eventID)
+	return tag.RowsAffected() == 1, err
+}

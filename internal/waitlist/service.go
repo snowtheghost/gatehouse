@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/snowtheghost/gatehouse/internal/events"
 	"github.com/snowtheghost/gatehouse/internal/orders"
+	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
+	"github.com/snowtheghost/gatehouse/internal/platform/clock"
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
+	"github.com/snowtheghost/gatehouse/internal/platform/ids"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
 
@@ -22,6 +26,71 @@ type Service struct {
 
 func NewService(pool *pgxpool.Pool, store Store, ev *events.Service, ord *orders.Service, wh *webhooks.Service) *Service {
 	return &Service{pool: pool, store: store, events: ev, orders: ord, webhooks: wh}
+}
+
+// Join puts userID at the back of the waitlist of ticket type ttID of event eventID and
+// returns their position: 404 unless the event is published and the ticket type is its,
+// then 409 sales_closed, not_sold_out, already_on_waitlist.
+func (s *Service) Join(ctx context.Context, userID, eventID, ttID string) (int, error) {
+	if !ids.Plausible(eventID) || !ids.Plausible(ttID) {
+		return 0, apperr.NotFoundf("ticket type")
+	}
+	var pos int
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// The ticket type's row lock serialises joins with each other and with Release, so
+		// entries are numbered in commit order and the position given here is exact. The
+		// event is read after the lock, so a cancel that committed first is seen.
+		locked, err := s.events.LockTicketTypes(ctx, tx, []string{ttID})
+		if err != nil {
+			return err
+		}
+		if len(locked) == 0 || locked[0].EventID != eventID {
+			return apperr.NotFoundf("ticket type")
+		}
+		tt := locked[0]
+		e, err := s.events.EventInOrg(ctx, tx, tt.OrgID, eventID)
+		if err != nil {
+			return err
+		}
+		if err := CheckJoin(e, tt, clock.Now()); err != nil {
+			return err
+		}
+		joined, err := s.store.Insert(ctx, tx, tt.ID, userID)
+		if err != nil {
+			return err
+		}
+		if !joined {
+			return apperr.New(apperr.AlreadyOnWaitlist, "you are already on this waitlist")
+		}
+		pos, _, err = s.store.Position(ctx, tx, eventID, tt.ID, userID)
+		return err
+	})
+	return pos, err
+}
+
+// Position returns userID's place on the waitlist, or 404 when they are not on it.
+func (s *Service) Position(ctx context.Context, userID, eventID, ttID string) (int, error) {
+	if !ids.Plausible(eventID) || !ids.Plausible(ttID) {
+		return 0, apperr.NotFoundf("waitlist entry")
+	}
+	pos, ok, err := s.store.Position(ctx, s.pool, eventID, ttID, userID)
+	if err == nil && !ok {
+		return 0, apperr.NotFoundf("waitlist entry")
+	}
+	return pos, err
+}
+
+// Leave takes userID off the waitlist, or 404 when they are not on it. Everyone behind
+// them moves up, since positions are counted, not stored.
+func (s *Service) Leave(ctx context.Context, userID, eventID, ttID string) error {
+	if !ids.Plausible(eventID) || !ids.Plausible(ttID) {
+		return apperr.NotFoundf("waitlist entry")
+	}
+	ok, err := s.store.Delete(ctx, s.pool, eventID, ttID, userID)
+	if err == nil && !ok {
+		return apperr.NotFoundf("waitlist entry")
+	}
+	return err
 }
 
 // Release returns units of ticket type tt to sale. It is the ONLY way inventory comes back
