@@ -182,7 +182,7 @@ func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID str
 		return RefundView{}, err
 	}
 	v := RefundView{Refund: r, Order: o}
-	return v, s.webhooks.Emit(ctx, tx, orgID, webhooks.OrderRefunded, v)
+	return v, s.webhooks.Emit(ctx, tx, orgID, o.EventID, webhooks.OrderRefunded, v)
 }
 
 // Ledger is one page of orgID's ledger, oldest first, with the summary of the whole org.

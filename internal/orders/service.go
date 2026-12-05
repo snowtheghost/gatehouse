@@ -307,7 +307,7 @@ func (s *Service) fill(ctx context.Context, tx db.Q, o Order) (View, error) {
 		tickets = append(tickets, issued...)
 	}
 	if o.Status == Paid { // a free order is paid like any other: order.paid fires (codes stripped by Emit)
-		if err := s.webhooks.Emit(ctx, tx, o.OrgID, webhooks.OrderPaid, map[string]any{"order": o, "tickets": tickets}); err != nil {
+		if err := s.webhooks.Emit(ctx, tx, o.OrgID, o.EventID, webhooks.OrderPaid, map[string]any{"order": o, "tickets": tickets}); err != nil {
 			return View{}, err
 		}
 	}

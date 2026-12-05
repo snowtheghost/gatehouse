@@ -16,11 +16,12 @@ var errNoRows = errors.New("not found")
 // the worker serves every org.
 type Store interface {
 	WebhookInOrg(ctx context.Context, q db.Q, orgID, webhookID string) (Webhook, error) // errNoRows
-	SubscribedIDs(ctx context.Context, q db.Q, orgID, eventType string) ([]string, error)
+	// SubscribedIDs: the webhooks of orgID subscribed to eventType that receive it for eventID now.
+	SubscribedIDs(ctx context.Context, q db.Q, orgID, eventID, eventType string) ([]string, error)
 	InsertOutbox(ctx context.Context, q db.Q, rowID, eventID, webhookID, orgID, eventType string, payload []byte) error
 
 	InsertWebhook(ctx context.Context, q db.Q, w Webhook) (Webhook, error)
-	ListWebhooks(ctx context.Context, q db.Q, orgID string, page httpx.PageReq) ([]Webhook, error)
+	ListWebhooks(ctx context.Context, q db.Q, orgID string, lead *string, page httpx.PageReq) ([]Webhook, error)
 	DeleteWebhook(ctx context.Context, q db.Q, orgID, webhookID string) error // errNoRows
 	ListDeliveries(ctx context.Context, q db.Q, orgID, webhookID string, page httpx.PageReq) ([]Delivery, error)
 

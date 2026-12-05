@@ -341,6 +341,9 @@ func TestT3LedgerIsTheLeadsSlice(t *testing.T) {
 		orderSet := map[string]bool{}
 		for _, x := range got {
 			orderSet[x["order_id"].(string)] = true
+			if x["org_id"] != w.orgID { // spec: "Ledger entry | org, order, type, amount_cents, created_at"
+				t.Errorf("%s: entry %v has org_id %v, want %s", c.name, x["id"], x["org_id"], w.orgID)
+			}
 			switch x["type"] {
 			case "payment":
 				gross += int64(x["amount_cents"].(float64))

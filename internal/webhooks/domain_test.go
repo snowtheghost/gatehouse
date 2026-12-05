@@ -116,3 +116,21 @@ func TestOutcomeAndBackoff(t *testing.T) {
 		}
 	}
 }
+
+// Addendum A: an owner manages every webhook; a lead only their own (another's is 404).
+func TestManagerOwns(t *testing.T) {
+	lead, other := "usr_a", "usr_b"
+	owners := Webhook{}
+	leads := Webhook{LeadUserID: &lead}
+	others := Webhook{LeadUserID: &other}
+	owner, m := Manager{}, Manager{LeadID: lead}
+	if !owner.Owns(owners) || !owner.Owns(leads) || !owner.Owns(others) {
+		t.Fatal("an owner manages every webhook")
+	}
+	if !m.Owns(leads) || m.Owns(others) || m.Owns(owners) {
+		t.Fatal("a lead manages only their own")
+	}
+	if owner.Lead() != nil || m.Lead() == nil || *m.Lead() != lead {
+		t.Fatal("Lead: nil for an owner's webhook, the lead's id for a lead's")
+	}
+}

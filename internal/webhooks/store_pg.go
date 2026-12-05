@@ -16,17 +16,35 @@ type PG struct{}
 
 func (PG) WebhookInOrg(ctx context.Context, q db.Q, orgID, webhookID string) (Webhook, error) {
 	var w Webhook
-	err := q.QueryRow(ctx, `SELECT seq, id, org_id, url, events, secret, created_at FROM webhooks
+	err := q.QueryRow(ctx, `SELECT seq, id, org_id, url, events, secret, created_at, lead_user_id FROM webhooks
 		WHERE org_id = $1 AND id = $2`, orgID, webhookID).
-		Scan(&w.Seq, &w.ID, &w.OrgID, &w.URL, &w.Events, &w.Secret, &w.CreatedAt)
+		Scan(&w.Seq, &w.ID, &w.OrgID, &w.URL, &w.Events, &w.Secret, &w.CreatedAt, &w.LeadUserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return w, errNoRows
 	}
 	return w, err
 }
 
-func (PG) SubscribedIDs(ctx context.Context, q db.Q, orgID, eventType string) ([]string, error) {
-	rows, err := q.Query(ctx, `SELECT id FROM webhooks WHERE org_id = $1 AND $2 = ANY(events) ORDER BY seq`, orgID, eventType)
+// SubscribedIDs is who receives one event of eventID right now (Addendum A, "Leads"). An
+// owner's webhook (lead_user_id NULL) receives everything. A lead's webhook receives it only
+// if its lead leads the event at this moment, in the caller's transaction: "leads" is T1's
+// Scope rule (the event's team is in the subtree of a team where they are lead), read from
+// the other end: walk up from the event's team to the root, and keep the leads of any team
+// on that path. No team: an empty path, so only owners' webhooks. A former lead has no
+// team_members row, so their webhook matches nothing. UNION (not UNION ALL) ends the walk
+// even on a cycle T1 never lets happen.
+func (PG) SubscribedIDs(ctx context.Context, q db.Q, orgID, eventID, eventType string) ([]string, error) {
+	rows, err := q.Query(ctx, `WITH RECURSIVE up (id, parent) AS (
+			SELECT t.id, t.parent_team_id FROM events e JOIN teams t ON t.id = e.team_id AND t.org_id = e.org_id
+			WHERE e.org_id = $1 AND e.id = $2
+			UNION
+			SELECT t.id, t.parent_team_id FROM teams t JOIN up ON t.id = up.parent WHERE t.org_id = $1
+		)
+		SELECT w.id FROM webhooks w
+		WHERE w.org_id = $1 AND $3 = ANY(w.events)
+			AND (w.lead_user_id IS NULL OR w.lead_user_id IN (
+				SELECT m.user_id FROM team_members m JOIN up ON m.team_id = up.id WHERE m.org_id = $1 AND m.role = 'lead'))
+		ORDER BY w.seq`, orgID, eventID, eventType)
 	if err != nil {
 		return nil, err
 	}
@@ -41,14 +59,17 @@ func (PG) InsertOutbox(ctx context.Context, q db.Q, rowID, eventID, webhookID, o
 }
 
 func (PG) InsertWebhook(ctx context.Context, q db.Q, w Webhook) (Webhook, error) {
-	err := q.QueryRow(ctx, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES ($1, $2, $3, $4, $5)
-		RETURNING seq, created_at`, w.ID, w.OrgID, w.URL, w.Events, w.Secret).Scan(&w.Seq, &w.CreatedAt)
+	err := q.QueryRow(ctx, `INSERT INTO webhooks (id, org_id, url, events, secret, lead_user_id) VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING seq, created_at`, w.ID, w.OrgID, w.URL, w.Events, w.Secret, w.LeadUserID).Scan(&w.Seq, &w.CreatedAt)
 	return w, err
 }
 
-func (PG) ListWebhooks(ctx context.Context, q db.Q, orgID string, page httpx.PageReq) ([]Webhook, error) {
+// ListWebhooks lists every webhook of orgID when lead is nil (an org owner), else only the
+// ones lead created.
+func (PG) ListWebhooks(ctx context.Context, q db.Q, orgID string, lead *string, page httpx.PageReq) ([]Webhook, error) {
 	rows, err := q.Query(ctx, `SELECT seq, id, org_id, url, events, created_at FROM webhooks
-		WHERE org_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`, orgID, page.After, page.Fetch())
+		WHERE org_id = $1 AND ($2::text IS NULL OR lead_user_id = $2) AND seq > $3 ORDER BY seq LIMIT $4`,
+		orgID, lead, page.After, page.Fetch())
 	if err != nil {
 		return nil, err
 	}

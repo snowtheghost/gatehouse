@@ -139,7 +139,7 @@ func (s *Cancels) cancel(ctx context.Context, orgID, eventID string) (Event, err
 		if err := s.store.ClearWaitlist(ctx, tx, orgID, eventID); err != nil {
 			return err
 		}
-		return s.webhooks.Emit(ctx, tx, orgID, webhooks.EventCancelled, map[string]any{"event": out})
+		return s.webhooks.Emit(ctx, tx, orgID, eventID, webhooks.EventCancelled, map[string]any{"event": out})
 	})
 	return out, err
 }

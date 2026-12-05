@@ -145,11 +145,11 @@ func (s *Service) Release(ctx context.Context, tx db.Q, tt events.TicketType, un
 		case tt.PriceCents == 0 && from == events.FromHeld:
 			dSold, dHeld = dSold+1, dHeld-1
 		}
-		if err := s.webhooks.Emit(ctx, tx, tt.OrgID, webhooks.WaitlistPromoted, map[string]any{"order": o}); err != nil {
+		if err := s.webhooks.Emit(ctx, tx, tt.OrgID, tt.EventID, webhooks.WaitlistPromoted, map[string]any{"order": o}); err != nil {
 			return nil, err
 		}
 		if o.Status == orders.Paid {
-			if err := s.webhooks.Emit(ctx, tx, tt.OrgID, webhooks.OrderPaid, map[string]any{"order": o, "tickets": tickets}); err != nil {
+			if err := s.webhooks.Emit(ctx, tx, tt.OrgID, tt.EventID, webhooks.OrderPaid, map[string]any{"order": o, "tickets": tickets}); err != nil {
 				return nil, err
 			}
 		}
