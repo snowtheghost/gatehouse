@@ -40,6 +40,13 @@ func (PG) CountSeats(ctx context.Context, q db.Q, ttID string, keys []string) (i
 	return n, err
 }
 
+func (PG) CountAvailableSeats(ctx context.Context, q db.Q, ttID string, keys []string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM seats WHERE ticket_type_id = $1 AND label_lower = ANY($2)
+		AND status = 'available'`, ttID, keys).Scan(&n)
+	return n, err
+}
+
 // labels reads the labels a data-modifying CTE named "s" returned, in seat map order.
 func labels(rows pgx.Rows, err error) ([]string, error) {
 	if err != nil {

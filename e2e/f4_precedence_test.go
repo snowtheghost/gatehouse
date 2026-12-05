@@ -77,6 +77,14 @@ func TestOrderReplayWinsOverLaterChanges(t *testing.T) {
 	expectErr(t, send(kOff.key, ordItems(w.ttID, 1)), 409, "idempotency_conflict")
 	expectErr(t, send(kPlain.key, ordItems(w.ttID, 2)), 400, "max_per_order_exceeded")
 
+	// no replay counted as another redemption (checked before the cancel, which cancels the
+	// pending orders and so releases their redemptions)
+	for _, p := range []map[string]any{off, ended} {
+		if n := prRedemptions(t, w, p["id"].(string)); n != 1 {
+			t.Fatalf("code %s: %d redemptions after the replays, want 1", p["code"], n)
+		}
+	}
+
 	// (d) the event is cancelled: a new request is 404
 	if r := do(t, "POST", base+"/api/orgs/"+w.orgID+"/events/"+w.eventID+"/cancel", w.owner, nil); r.Status != 200 {
 		t.Fatalf("cancel event: %d %s", r.Status, r.Body)
@@ -88,14 +96,9 @@ func TestOrderReplayWinsOverLaterChanges(t *testing.T) {
 	// a malformed body under a used key is no replay: 404 first, as today
 	expectErr(t, send(kPlain.key, map[string]any{"items": []any{}}), 404, "not_found")
 
-	// nothing new was created: three orders, one redemption per code
+	// nothing new was created: three orders
 	if mine := items(t, do(t, "GET", base+"/api/me/orders", a, nil)); len(mine) != 3 {
 		t.Fatalf("%d orders after the replays, want 3", len(mine))
-	}
-	for _, p := range []map[string]any{off, ended} {
-		if n := prRedemptions(t, w, p["id"].(string)); n != 1 {
-			t.Fatalf("code %s: %d redemptions after the replays, want 1", p["code"], n)
-		}
 	}
 }
 
@@ -114,7 +117,8 @@ func TestSeatUnavailableBeforePromo(t *testing.T) {
 		return body
 	}
 
-	held, _ := ordCreated(t, ordPost(t, base, a, w.eventID, ordKey(), withCode("A1"))) // a holds A1 and the only redemption
+	// a holds A1 and the only redemption
+	held, _ := ordCreated(t, ordPost(t, base, a, w.eventID, ordKey(), withCode("A1")))
 	expectErr(t, ordPost(t, base, b, w.eventID, ordKey(), withCode("A1")), 409, "seat_unavailable")       // exhausted too
 	expectErr(t, ordPost(t, base, a, w.eventID, ordKey(), withCode("A1")), 409, "seat_unavailable")       // already used too
 	expectErr(t, ordPost(t, base, b, w.eventID, ordKey(), withCode("A2", "A1")), 409, "seat_unavailable") // one taken seat of two
