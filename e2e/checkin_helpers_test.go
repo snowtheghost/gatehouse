@@ -3,8 +3,8 @@ package e2e
 // Test-only seeding for piece 9 (check-in, attendee list). Names carry a ck prefix so they
 // never collide with other pieces' helpers in this package; HTTP goes through client_test.go.
 //
-// Orgs, events, ticket types and tickets are inserted straight into the app's database,
-// because the routes that create them belong to other pieces. GATEHOUSE_PSQL is a shell
+// Users, orgs and members go through the API. Events, ticket types and tickets are inserted
+// straight into the app's database, because the routes that create them belong to other pieces. GATEHOUSE_PSQL is a shell
 // command that runs psql against that database; the default works where the app runs under
 // `docker compose` on this machine. Example for a remote Docker host:
 //
@@ -12,7 +12,6 @@ package e2e
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"strings"
@@ -30,10 +29,10 @@ type ckStmt struct {
 	args []string
 }
 
-// psqlArg quotes v as a psql meta-command argument for \bind. It is a bound parameter value
+// ckPsqlArg quotes v as a psql meta-command argument for \bind. It is a bound parameter value
 // sent apart from the SQL text, never part of it; the quoting only keeps psql's own parser
 // from splitting it (single quotes doubled, backslash and line breaks escaped).
-var psqlArg = strings.NewReplacer(`\`, `\\`, `'`, `''`, "\n", `\n`, "\r", `\r`)
+var ckPsqlArg = strings.NewReplacer(`\`, `\\`, `'`, `''`, "\n", `\n`, "\r", `\r`)
 
 // ckSQL runs the statements in one psql session (each through \bind, so every value is a
 // query parameter) and returns psql's unaligned, tuples-only output.
@@ -43,7 +42,7 @@ func ckSQL(t *testing.T, stmts ...ckStmt) string {
 	for _, s := range stmts {
 		script.WriteString(s.sql + "\n\\bind")
 		for _, a := range s.args {
-			script.WriteString(" '" + psqlArg.Replace(a) + "'")
+			script.WriteString(" '" + ckPsqlArg.Replace(a) + "'")
 		}
 		script.WriteString(" \\g\n")
 	}
@@ -68,24 +67,18 @@ func ckQuery(t *testing.T, sql string, args ...string) string {
 	return ckSQL(t, ckStmt{sql, args})
 }
 
-// ckPage checks a list response's shape and returns its items and next_cursor.
+// ckPage returns a list response's items and next_cursor.
 func ckPage(t *testing.T, r resp) ([]map[string]any, *string) {
 	t.Helper()
-	if r.Status != 200 {
-		t.Fatalf("list: status %d: %s", r.Status, r.Body)
+	its := items(t, r)
+	if next, ok := r.json(t)["next_cursor"].(string); ok {
+		return its, &next
 	}
-	var p struct {
-		Items      []map[string]any `json:"items"`
-		NextCursor *string          `json:"next_cursor"`
-	}
-	if err := json.Unmarshal(r.Body, &p); err != nil || p.Items == nil {
-		t.Fatalf("not a page: %s", r.Body)
-	}
-	return p.Items, p.NextCursor
+	return its, nil
 }
 
-// ckWorld is an org with an owner and a staff member (registered through the API), one
-// published event and one ticket type.
+// ckWorld is an org with an owner and a staff member (through the API), one published event
+// and one ticket type (SQL: the event routes belong to another piece).
 type ckWorld struct {
 	base, org, event, tt string
 	owner, staff         string // tokens
@@ -93,17 +86,12 @@ type ckWorld struct {
 
 func ckNewWorld(t *testing.T, base string) ckWorld {
 	t.Helper()
-	ownerUser, owner := register(t, base, uniqEmail())
-	staffUser, staff := register(t, base, uniqEmail())
-	w := ckWorld{base: base, org: ids.New(ids.Org), owner: owner, staff: staff}
-	stmts := []ckStmt{
-		{`INSERT INTO orgs (id, name, slug) VALUES ($1, 'P9 org', replace($1, '_', '-'))`, []string{w.org}},
-		{`INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'staff')`,
-			[]string{w.org, ownerUser["id"].(string), staffUser["id"].(string)}},
-	}
-	var ev []ckStmt
-	w.event, w.tt, ev = ckEventStmts(w.org)
-	ckSQL(t, append(stmts, ev...)...)
+	_, _, owner := newUser(t, base)
+	_, staffEmail, staff := newUser(t, base)
+	w := ckWorld{base: base, owner: owner, staff: staff}
+	w.org = createOrg(t, base, owner)["id"].(string)
+	addMember(t, base, owner, w.org, staffEmail, "staff")
+	w.event, w.tt = ckAddEvent(t, w.org)
 	return w
 }
 
