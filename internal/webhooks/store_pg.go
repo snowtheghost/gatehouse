@@ -87,6 +87,8 @@ func (PG) ListDeliveries(ctx context.Context, q db.Q, orgID, webhookID string, p
 // ClaimDue takes FOR UPDATE on the outbox row, so no other worker (in this process or
 // another) can claim it until this transaction ends, and FOR KEY SHARE on the webhook, so a
 // DELETE of the webhook waits for the delivery in flight instead of deadlocking with it.
+// No org filter, safely: the worker serves every org, never a caller, and each later write
+// filters by the row's own org_id.
 func (PG) ClaimDue(ctx context.Context, q db.Q) (Job, error) {
 	var j Job
 	err := q.QueryRow(ctx, `SELECT e.id, e.org_id, e.webhook_id, w.url, w.secret, e.payload, e.attempts

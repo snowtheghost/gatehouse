@@ -1,10 +1,15 @@
 package e2e
 
-// Webhook tests (piece 12). Two things a black-box client can't do alone go through docker:
-// orgs are seeded with SQL (so these tests don't wait on the org routes), and deliveries are
-// read from the test receiver's log. Start the app with e2e/compose.webhooks.yml (see that
-// file), set GATEHOUSE_E2E_DOCKER to the docker command ("docker", or "ssh host docker") and
-// GATEHOUSE_E2E_PROJECT to the compose project. Skipped when GATEHOUSE_E2E_DOCKER is unset.
+// Webhook tests (piece 12). Registration tests need only GATEHOUSE_URL. Delivery tests also
+// need the test receiver (start the app with e2e/compose.webhooks.yml, see that file), SQL to
+// put events in the outbox (until the routes that emit them land), and the receiver's log:
+//
+//	GATEHOUSE_PSQL          shell command that runs SQL from stdin (as for the cover tests);
+//	                        default: the local compose db
+//	GATEHOUSE_RECEIVER_LOG  shell command that prints the receiver's log,
+//	                        e.g. "docker logs gatehouse-receiver-1"
+//
+// Delivery tests are skipped when GATEHOUSE_RECEIVER_LOG is unset.
 
 import (
 	"crypto/hmac"
@@ -15,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,31 +28,37 @@ import (
 	"time"
 )
 
-type whEnv struct{ base, docker, project string }
+type whEnv struct{ base, psql, receiverLog string }
 
 func whSetup(t *testing.T) whEnv {
 	t.Helper()
-	base := baseURL(t)
-	docker := os.Getenv("GATEHOUSE_E2E_DOCKER")
-	if docker == "" {
-		t.Skip("GATEHOUSE_E2E_DOCKER not set (webhook tests seed with SQL and read the test receiver)")
-	}
-	project := os.Getenv("GATEHOUSE_E2E_PROJECT")
-	if project == "" {
-		project = "gatehouse"
-	}
-	return whEnv{base, docker, project}
+	return whEnv{base: baseURL(t)}
 }
 
-// whSem bounds concurrent docker commands (each may be an ssh connection).
+// whReceiverSetup is whSetup for tests that read what the test receiver got.
+func whReceiverSetup(t *testing.T) whEnv {
+	t.Helper()
+	e := whSetup(t)
+	if e.receiverLog = os.Getenv("GATEHOUSE_RECEIVER_LOG"); e.receiverLog == "" {
+		t.Skip("GATEHOUSE_RECEIVER_LOG not set: no test receiver (see e2e/compose.webhooks.yml)")
+	}
+	if e.psql = os.Getenv("GATEHOUSE_PSQL"); e.psql == "" {
+		e.psql = "docker compose exec -T db psql -U gatehouse -d gatehouse -v ON_ERROR_STOP=1 -q"
+	}
+	return e
+}
+
+// whSem bounds concurrent shell commands (each may be an ssh connection to the docker host).
 var whSem = make(chan struct{}, 4)
 
-func (e whEnv) run(t *testing.T, stdin string, args ...string) string {
+// whShell runs a shell command from the test's own environment (GATEHOUSE_PSQL,
+// GATEHOUSE_RECEIVER_LOG), retrying when ssh itself failed (exit 255: nothing ran).
+func whShell(t *testing.T, command, stdin string) string {
 	t.Helper()
 	whSem <- struct{}{}
 	defer func() { <-whSem }()
 	for try := 1; ; try++ {
-		cmd := exec.Command("sh", "-c", e.docker+" "+strings.Join(args, " "))
+		cmd := exec.Command("sh", "-c", command)
 		cmd.Stdin = strings.NewReader(stdin)
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
@@ -54,16 +66,27 @@ func (e whEnv) run(t *testing.T, stdin string, args ...string) string {
 		if err == nil {
 			return string(out)
 		}
-		if cmd.ProcessState.ExitCode() != 255 || try == 5 { // 255: ssh itself failed, nothing ran
-			t.Fatalf("docker %s: %v: %s", args[0], err, stderr.String())
+		if cmd.ProcessState.ExitCode() != 255 || try == 5 {
+			t.Fatalf("%v: %s", err, stderr.String())
 		}
 		time.Sleep(time.Duration(try) * 500 * time.Millisecond)
 	}
 }
 
-func (e whEnv) sql(t *testing.T, q string) string {
+var whSafeArg = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+// sql runs query against the app's database. psql over a shell takes no bind parameters, so
+// $1..$n are replaced by args quoted as literals. Safe: every arg must match [a-z0-9_]+
+// (test-made ids, API-issued ids, digits) or the test fails before any SQL runs.
+func (e whEnv) sql(t *testing.T, query string, args ...string) {
 	t.Helper()
-	return e.run(t, q, "exec", "-i", e.project+"-db-1", "psql", "-U", "gatehouse", "-d", "gatehouse", "-v", "ON_ERROR_STOP=1", "-qtA")
+	for i := len(args); i >= 1; i-- { // descending, so $1 never matches inside $10
+		if !whSafeArg.MatchString(args[i-1]) {
+			t.Fatalf("seed arg %q is not [a-z0-9_]+", args[i-1])
+		}
+		query = strings.ReplaceAll(query, fmt.Sprintf("$%d", i), "'"+args[i-1]+"'")
+	}
+	whShell(t, e.psql, query)
 }
 
 func whRand() string {
@@ -76,21 +99,18 @@ type whOrg struct {
 	id, owner string // owner is the owner's token
 }
 
-// org registers an owner through the API and seeds an org they own.
+// org registers an owner and creates their org through the API.
 func (e whEnv) org(t *testing.T) whOrg {
 	t.Helper()
-	u, tok := register(t, e.base, uniqEmail())
-	id := "org_" + whRand()
-	e.sql(t, fmt.Sprintf(`INSERT INTO orgs (id, name, slug) VALUES ('%s', 'E2E', '%s');
-		INSERT INTO memberships (org_id, user_id, role) VALUES ('%s', '%s', 'owner');`,
-		id, strings.ReplaceAll(id, "_", "-"), id, u["id"]))
-	return whOrg{id, tok}
+	_, tok := register(t, e.base, uniqEmail())
+	return whOrg{createOrg(t, e.base, tok)["id"].(string), tok}
 }
 
+// member adds a fresh user to o with role and returns their token.
 func (e whEnv) member(t *testing.T, o whOrg, role string) string {
 	t.Helper()
-	u, tok := register(t, e.base, uniqEmail())
-	e.sql(t, fmt.Sprintf(`INSERT INTO memberships (org_id, user_id, role) VALUES ('%s', '%s', '%s');`, o.id, u["id"], role))
+	_, email, tok := newUser(t, e.base)
+	addMember(t, e.base, o.owner, o.id, email, role)
 	return tok
 }
 
@@ -108,22 +128,22 @@ func (e whEnv) createHook(t *testing.T, o whOrg, url string, events ...string) (
 	return m["webhook"].(map[string]any)["id"].(string), m["secret"].(string)
 }
 
-// enqueue writes one outbox row per event for hookID, as webhooks.Emit would inside a
-// triggering transaction, and returns each row's exact body.
+// enqueue writes n outbox rows for hookID, as webhooks.Emit does inside a triggering
+// transaction, and returns their event ids (the "id" in each body).
 func (e whEnv) enqueue(t *testing.T, o whOrg, hookID string, n int) []string {
 	t.Helper()
-	var q strings.Builder
-	var bodies []string
-	for i := 0; i < n; i++ {
-		evID := "whevt_" + whRand()
-		body := fmt.Sprintf(`{"id":%q,"type":"order.paid","created_at":%q,"data":{"order":{"id":"ord_%s","n":%d}}}`,
-			evID, time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), whRand(), i)
-		bodies = append(bodies, body)
-		fmt.Fprintf(&q, `INSERT INTO webhook_events (id, event_id, webhook_id, org_id, type, payload)
-			VALUES ('whe_%s', '%s', '%s', '%s', 'order.paid', convert_to($b$%s$b$, 'UTF8'));`, whRand(), evID, hookID, o.id, body)
+	batch := whRand()
+	e.sql(t, `INSERT INTO webhook_events (id, event_id, webhook_id, org_id, type, payload)
+		SELECT 'whe_' || $1 || '_' || i, 'whevt_' || $1 || '_' || i, $2, $3, 'order.paid',
+			convert_to(json_build_object('id', 'whevt_' || $1 || '_' || i, 'type', 'order.paid',
+				'created_at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+				'data', json_build_object('order', json_build_object('id', 'ord_' || $1 || '_' || i)))::text, 'UTF8')
+		FROM generate_series(1, $4::int) AS i;`, batch, hookID, o.id, strconv.Itoa(n))
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("whevt_%s_%d", batch, i+1)
 	}
-	e.sql(t, q.String())
-	return bodies
+	return ids
 }
 
 type whReq struct {
@@ -149,7 +169,7 @@ func (e whEnv) received(t *testing.T, prefix string) []whReq {
 	whLog.Lock()
 	if time.Since(whLog.at) > 700*time.Millisecond {
 		var reqs []whReq
-		for _, line := range strings.Split(e.run(t, "", "logs", e.project+"-receiver-1"), "\n") {
+		for _, line := range strings.Split(whShell(t, e.receiverLog, ""), "\n") {
 			var r whReq
 			if json.Unmarshal([]byte(line), &r) == nil && r.Path != "" {
 				reqs = append(reqs, r)
@@ -315,7 +335,7 @@ func TestWebhookPrivateAddressesRefused(t *testing.T) {
 		"http://[::1]/h", "http://[::]/h", "http://[fd00::1]/h", "http://[fd00:ec2::254]/h", "http://[fe80::1]/h",
 		"http://[ff02::1]/h", "http://[::ffff:127.0.0.1]/h", "http://[::ffff:a9fe:a9fe]/h",
 		"http://2130706433/h", "http://0x7f.0.0.1/h", "http://127.1/h", "http://017700000001/h",
-		"https://db:5432/", "http://app:8080/api/health", "http://receiver-private:8080/x/200", "http://receiver.:8080/x/200",
+		"https://db:5432/", "http://app:8080/api/health",
 	} {
 		r := do(t, "POST", e.hooks(o, ""), o.owner, map[string]any{"url": u, "events": []string{"order.paid"}})
 		if r.Status != 400 || r.errCode(t) != "validation_error" {
@@ -330,9 +350,15 @@ func TestWebhookPrivateAddressesRefused(t *testing.T) {
 // WEBHOOK_ALLOWED_HOSTS exempts exactly the listed name, in any case, at registration and
 // at delivery; other names for the same private address stay blocked.
 func TestWebhookAllowedHostExactIgnoringCase(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "allow-" + whRand()
+	for _, u := range []string{"http://receiver-private:8080/" + p + "/200", "http://receiver.:8080/" + p + "/200"} {
+		r := do(t, "POST", e.hooks(o, ""), o.owner, map[string]any{"url": u, "events": []string{"order.paid"}})
+		if r.Status != 400 || r.errCode(t) != "validation_error" {
+			t.Errorf("%s: %d %s", u, r.Status, r.Body)
+		}
+	}
 	hook, _ := e.createHook(t, o, "http://RECEIVER:8080/"+p+"/200", "order.paid")
 	e.enqueue(t, o, hook, 1)
 	if got := e.waitReceived(t, p, 1, 10*time.Second); len(got) != 1 {
@@ -418,18 +444,25 @@ func TestWebhookListPagination(t *testing.T) {
 // --- delivery ---
 
 func TestWebhookDeliveryIsSignedAndRecorded(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "signed-" + whRand()
 	hook, secret := e.createHook(t, o, receiverURL(p, "200"), "order.paid")
-	bodies := e.enqueue(t, o, hook, 1)
+	ids := e.enqueue(t, o, hook, 1)
 
 	got := e.waitReceived(t, p, 1, 10*time.Second)
 	if len(got) != 1 {
 		t.Fatalf("got %d requests, want 1", len(got))
 	}
 	r := got[0]
-	if r.Method != "POST" || !strings.HasPrefix(r.ContentType, "application/json") || string(r.Body) != bodies[0] {
+	var body struct {
+		ID        string          `json:"id"`
+		Type      string          `json:"type"`
+		CreatedAt string          `json:"created_at"`
+		Data      json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(r.Body, &body); err != nil || r.Method != "POST" || !strings.HasPrefix(r.ContentType, "application/json") ||
+		body.ID != ids[0] || body.Type != "order.paid" || !strings.HasSuffix(body.CreatedAt, "Z") || len(body.Data) == 0 {
 		t.Fatalf("request wrong: %s %s %s", r.Method, r.ContentType, r.Body)
 	}
 	ts, err := strconv.ParseInt(r.Timestamp, 10, 64)
@@ -443,11 +476,7 @@ func TestWebhookDeliveryIsSignedAndRecorded(t *testing.T) {
 	}
 
 	ds := e.waitDeliveries(t, o, hook, 1, 5*time.Second)
-	var evID struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(r.Body, &evID)
-	if len(ds) != 1 || ds[0]["status_code"] != float64(200) || ds[0]["attempt"] != float64(1) || ds[0]["event_id"] != evID.ID ||
+	if len(ds) != 1 || ds[0]["status_code"] != float64(200) || ds[0]["attempt"] != float64(1) || ds[0]["event_id"] != ids[0] ||
 		!strings.HasSuffix(fmt.Sprint(ds[0]["created_at"]), "Z") {
 		t.Fatalf("deliveries: %v", ds)
 	}
@@ -460,7 +489,7 @@ func TestWebhookDeliveryIsSignedAndRecorded(t *testing.T) {
 // A non-2xx and a redirect are failures (the redirect is not followed); each retry waits
 // base × 2^(attempt−1) (base 1 s here) and carries the same id; success stops retrying.
 func TestWebhookRetriesWithBackoffSameIDNoRedirect(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "retry-" + whRand()
 	hook, _ := e.createHook(t, o, receiverURL(p, "500,302,200"), "order.paid")
@@ -494,7 +523,7 @@ func TestWebhookRetriesWithBackoffSameIDNoRedirect(t *testing.T) {
 }
 
 func TestWebhookStopsAfterFiveAttempts(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "five-" + whRand()
 	hook, _ := e.createHook(t, o, receiverURL(p, "500,500,500,500,500,500,500"), "order.paid")
@@ -514,7 +543,7 @@ func TestWebhookStopsAfterFiveAttempts(t *testing.T) {
 
 // No response within 5 s is a failure with status_code null, then retried.
 func TestWebhookTimeoutIsAFailure(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "slow-" + whRand()
 	hook, _ := e.createHook(t, o, receiverURL(p, "sleep,200"), "order.paid")
@@ -531,12 +560,13 @@ func TestWebhookTimeoutIsAFailure(t *testing.T) {
 // T1 at delivery: a stored URL whose host resolves to a private address (as after DNS
 // rebinding) is never connected to; each attempt is a failure with no response.
 func TestWebhookPrivateAddressBlockedAtDelivery(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
-	p := "rebind-" + whRand()
+	p := "rebind_" + whRand()
 	hook := "wh_" + whRand()
-	e.sql(t, fmt.Sprintf(`INSERT INTO webhooks (id, org_id, url, events, secret)
-		VALUES ('%s', '%s', 'http://receiver-private:8080/%s/200', '{order.paid}', 's');`, hook, o.id, p))
+	// Stored directly: registration would refuse this URL.
+	e.sql(t, `INSERT INTO webhooks (id, org_id, url, events, secret)
+		VALUES ($1, $2, 'http://receiver-private:8080/' || $3 || '/200', '{order.paid}', 's');`, hook, o.id, p)
 	e.enqueue(t, o, hook, 1)
 	ds := e.waitDeliveries(t, o, hook, 2, 15*time.Second)
 	if fmt.Sprint(statusCodes(ds)) != "[<nil> <nil>]" {
@@ -548,7 +578,7 @@ func TestWebhookPrivateAddressBlockedAtDelivery(t *testing.T) {
 }
 
 func TestWebhookDeleteStopsDeliveries(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "deleted-" + whRand()
 	hook, _ := e.createHook(t, o, receiverURL(p, "500,500,500,500,500"), "order.paid")
@@ -569,7 +599,7 @@ func TestWebhookDeleteStopsDeliveries(t *testing.T) {
 
 // Exactly one delivery per webhook per event, with the app's workers racing over 40 rows.
 func TestWebhookExactlyOnceUnderConcurrency(t *testing.T) {
-	e := whSetup(t)
+	e := whReceiverSetup(t)
 	o := e.org(t)
 	p := "once-" + whRand()
 	hookA, _ := e.createHook(t, o, receiverURL(p, "a"), "order.paid")

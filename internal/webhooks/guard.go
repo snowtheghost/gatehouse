@@ -87,7 +87,7 @@ func (g Guard) DialContext(ctx context.Context, network, addr string) (net.Conn,
 		return nil, err
 	}
 	if Allowed(host, g.allowed) {
-		return g.dial(ctx, network, addr)
+		return g.dial(ctx, network, addr) // by name, safely: the operator exempted exactly this host
 	}
 	addrs, err := g.resolve(ctx, host)
 	if err != nil {
@@ -113,7 +113,7 @@ func NewHTTPSender(g Guard) HTTPSender {
 	return HTTPSender{client: &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			Proxy:               nil,
+			Proxy:               nil, // never HTTP(S)_PROXY: a proxy would connect to the unchecked name
 			DialContext:         g.DialContext,
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: timeout,
