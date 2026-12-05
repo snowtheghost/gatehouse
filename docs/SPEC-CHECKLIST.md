@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 1:50 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 2:15 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -167,15 +167,15 @@ Full text: `docs/ADDENDUM-B.md`. Released to us at 1:45 PM. Hidden tests: `hidde
 | TB10 | The promo code is part of the idempotency body: same key with a different code, or a code where there was none, is `409 idempotency_conflict`; a replay is not another redemption | B2 | 14 | - |
 | TB11 | Waitlist promotions never use promo codes | B2 | 14 | - |
 | TB12 | Promo routes follow addendum A: 404 for staff in teams on events they do not cover | B2 | 14 | - |
-| TB13 | Ticket type `fee_cents` 0 to 100,000,000, default 0, on create and PATCH; event `tax_rate_bps` 0 to 2,500, default 0, on create and PATCH; both on public responses | B1 | 15 | - |
-| TB14 | Each ticket stores `price_paid_cents` (price minus promo discount), `fee_cents`, `tax_cents` = (price paid + fee) x bps / 10,000 rounded to the nearest cent, halves up | B1 | 15 | - |
+| TB13 | Ticket type `fee_cents` 0 to 100,000,000, default 0, on create and PATCH; event `tax_rate_bps` 0 to 2,500, default 0, on create and PATCH; both on public responses | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
+| TB14 | Each ticket stores `price_paid_cents` (price minus promo discount), `fee_cents`, `tax_cents` = (price paid + fee) x bps / 10,000 rounded to the nearest cent, halves up | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
 | TB15 | Promo discount per ticket: `floor(price x value / 100)` for percent, `min(value, price)` for amount, only on eligible ticket types, never on fees | B1, B2 | 14, 15 | - |
-| TB16 | Orders return `subtotal_cents`, `discount_cents`, `fees_cents`, `tax_cents`, `total_cents` (= subtotal - discount + fees + tax), each the sum over tickets | B1 | 15 | - |
-| TB17 | An order is free only when its total is 0; price 0 with a fee is not free | B1 | 15 | - |
-| TB18 | Changing a price, a fee or the tax rate never changes existing orders | B1 | 15 | - |
-| TB19 | CSV import tickets cost nothing: price, fee and tax all 0 | B1 | 15 | - |
-| TB20 | A refund returns price paid + tax per ticket, never the fee. Event cancel returns price paid + fee + tax. Each void ticket records `refunded_cents`; a refund's `amount_cents` is their sum | B1 | 15 | - |
-| TB21 | Ledger: a `payment` entry is the order total; `summary` gains `fees_cents` and `tax_cents` (charged and not refunded, D28); `refunded_cents` is the sum over void tickets | B1 | 15 | - |
+| TB16 | Orders return `subtotal_cents`, `discount_cents`, `fees_cents`, `tax_cents`, `total_cents` (= subtotal - discount + fees + tax), each the sum over tickets | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
+| TB17 | An order is free only when its total is 0; price 0 with a fee is not free | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
+| TB18 | Changing a price, a fee or the tax rate never changes existing orders | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
+| TB19 | CSV import tickets cost nothing: price, fee and tax all 0 | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
+| TB20 | A refund returns price paid + tax per ticket, never the fee. Event cancel returns price paid + fee + tax. Each void ticket records `refunded_cents`; a refund's `amount_cents` is their sum | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
+| TB21 | Ledger: a `payment` entry is the order total; `summary` gains `fees_cents` and `tax_cents` (charged and not refunded, D28); `refunded_cents` is the sum over void tickets | B1 | 15 | green on main 54d9655 (Wren, 2:13) |
 | TB22 | Seated ticket type: created with `seats` (1 to 5,000 labels of 1 to 10 letters, digits, hyphens, unique without case) instead of `quantity`; both or neither 400; `quantity` is the count; `seated` on every ticket type response; `remaining` is the available seats | B3 | 16 | - |
 | TB23 | PATCH with `seats` or `quantity` on a seated type is 400 | B3 | 16 | - |
 | TB24 | `GET /events/{id}/ticket-types/{ttId}/seats`: anyone, published events, paginated `{label, status}` in creation order; status `available`, `held`, `sold`; freed seats are available again | B3 | 16 | - |
