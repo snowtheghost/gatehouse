@@ -209,6 +209,7 @@ func TestDeliverNextSendsOnceEvenOnDeadlock(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	cs.sent = map[string]int{} // count only what follows
 	org := dbtest.Org(t, pool, dbtest.User(t, pool))
 	hook := dbtest.Webhook(t, pool, org, OrderPaid)
 	emit(t, pool, s, org, OrderPaid, map[string]any{"n": 1})
