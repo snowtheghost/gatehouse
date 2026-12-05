@@ -293,9 +293,18 @@ def main():
                 skip("transfers", f"transfer {s} {code(tr)}")
             else:
                 newt = (tr.get("ticket") or tr)
-                check("a transfer issues a new code", newt.get("code") and newt.get("code") != oldcode,
-                      "the code did not change")
+                # D34: the transfer's own response goes to the person who gave the ticket
+                # away, so it carries no code. The new code is read from staff's view, which
+                # is one of the only two places it is ever shown.
+                check("the transfer response withholds the code from the giver (D34)",
+                      newt.get("code") is None, str(newt.get("code")))
                 check("a transfer counts up", newt.get("transfer_count") == 1, str(newt.get("transfer_count")))
+                s, att0 = req("GET", f"/api/orgs/{c4['org']}/events/{c4['event']}/attendees", None, owner)
+                seen0 = [t for t in (att0.get("items") or []) if t.get("id") == tid]
+                newcode = seen0[0].get("code") if seen0 else None
+                check("staff can read the new code", bool(newcode), "staff saw no code")
+                check("a transfer issues a new code", bool(newcode) and newcode != oldcode,
+                      f"old {oldcode!r}, new {newcode!r}")
                 # the old code is dead: checking in with it is 404
                 s, b = req("POST", f"/api/orgs/{c4['org']}/events/{c4['event']}/check-in",
                            {"code": oldcode}, owner)
@@ -314,7 +323,7 @@ def main():
                 # staff still see the code
                 s, att = req("GET", f"/api/orgs/{c4['org']}/events/{c4['event']}/attendees", None, owner)
                 seen = [t for t in (att.get("items") or []) if t.get("id") == tid]
-                check("staff still see the new code", bool(seen) and seen[0].get("code") == newt.get("code"),
+                check("staff still see the new code", bool(seen) and seen[0].get("code") == newcode,
                       str(seen[0].get("code") if seen else None))
 
     report()
