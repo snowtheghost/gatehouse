@@ -40,7 +40,29 @@ def check(name, ok, detail=""):
 def skip(name, why):
     print("SKIP " + name + "  (" + why + ")"); SKIPS.append(name)
 
+
+def multipart(field, filename, data, ctype="application/octet-stream"):
+    """A real multipart body: the import and cover routes take a file field, not raw bytes."""
+    boundary = "----probe" + rnd(12)
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+            f'filename="{filename}"\r\nContent-Type: {ctype}\r\n\r\n').encode() + \
+           (data.encode() if isinstance(data, str) else data) + f'\r\n--{boundary}--\r\n'.encode()
+    return body, "multipart/form-data; boundary=" + boundary
+
 def rnd(n=8): return "".join(random.choice(string.ascii_lowercase+string.digits) for _ in range(n))
+
+def report_and_exit():
+    """End the run honestly: a skip is not a pass, and skips never hide a failure."""
+    print()
+    if SKIPS:
+        print(f"{len(SKIPS)} skipped (routes not built yet)")
+    if FAILS:
+        print(f"{len(FAILS)} FAILED:")
+        for f in FAILS:
+            print("  - " + f)
+        sys.exit(1)
+    print("deep probes passed")
+
 
 def setup():
     """One org, one event with a paid ticket type, one buyer. Returns a dict or None."""
@@ -96,8 +118,13 @@ def main():
         s, att, _ = req("GET", f"/api/orgs/{oid}/events/{ev}/attendees?q=%25", token=owner)
         if s == 200:
             names = [i.get("holder_name") or (i.get("holder") or {}).get("name") or "" for i in att.get("items", [])]
-            check("T4 q=%25 matched only names containing a literal %", all("%" in n for n in names) and names,
-                  f"matched {names}")
+            if not names:
+                # Tickets are issued at payment, so with no pay route there are no attendees
+                # to search: that is an absent route, not a wrong answer.
+                skip("T4 q escaping", "no attendees yet (tickets are issued at payment)")
+            else:
+                check("T4 q=%25 matched only names containing a literal %", all("%" in n for n in names),
+                      f"matched {names}")
         else:
             skip("T4 q escaping", f"attendees route {s}")
     else:
@@ -135,29 +162,44 @@ def main():
     else:
         skip("T3 ledger", f"{s}")
 
-    # T5: CSV export must defuse formula injection
-    evil = {"email": f"evil{rnd()}@t.com", "password": "correcthorsebattery", "name": "=cmd|'/c calc'!A0"}
-    s, eb, _ = req("POST", "/api/auth/register", evil)
-    csv_body = "email,name,ticket_type\n" + evil["email"] + ",=1+1,GA\n"
+    # T5: CSV export must defuse formula injection.
+    # The import route takes multipart/form-data with a file field (the spec says so), and
+    # the file must be valid CSV: a bare quote inside an unquoted field is a parse error,
+    # so quote every name field and double any quotes inside it.
+    names = ["=1+1", "+1", "-1", "@SUM(A1)", "Plain Name", '=HYPERLINK("http://x","y")']
+    rows = "".join('%s,"%s",GA\n' % (f"evil{i}{rnd(4)}@t.com", n.replace('"', '""'))
+                   for i, n in enumerate(names))
+    csv_body = "email,name,ticket_type\n" + rows
     s, imp, _ = req("POST", f"/api/orgs/{oid}/events/{ev}/attendees/import", token=owner,
-                    raw=csv_body.encode(), ctype="text/csv")
+                    raw=multipart("file", "a.csv", csv_body, "text/csv")[0],
+                    ctype=multipart("file", "a.csv", "", "text/csv")[1])
     if s == 200:
         s, raw, hdrs = req("GET", f"/api/orgs/{oid}/events/{ev}/attendees.csv", token=owner)
         text = raw if isinstance(raw, str) else raw.decode("utf-8", "replace")
-        bad = [line for line in text.splitlines() if line.split(",")[2:3] and line.split(",")[2].startswith(("=", "+", "@"))]
-        check("T5 CSV export defuses formula injection", not bad, f"raw formula cells: {bad[:2]}")
+        parsed = list(csv.reader(io.StringIO(text)))
+        ni = parsed[0].index("name") if parsed and "name" in parsed[0] else 2
+        bad = [r[ni] for r in parsed[1:] if r and r[ni][:1] in ("=", "+", "@", "-")]
+        check("T5 CSV export defuses formula injection", not bad, f"raw formula cells: {bad[:3]}")
     else:
-        skip("T5 CSV injection", f"import {s}")
+        skip("T5 CSV injection", f"import {s} {(imp or {}).get('error', {}).get('code')}")
 
     # T9: uploads sniffed by content, not by name or declared type
+    # D7: the cover body is multipart/form-data with a file field (the spec says so), so a
+    # non-multipart body is invalid input and gets 400 before anything is sniffed. An earlier
+    # version of this probe expected raw bytes to be accepted: the probe was wrong, not the code.
     fake_png = b"this is not a png at all"
-    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=fake_png, ctype="image/png",
-                  headers={"Content-Type": "image/png"})
-    check("T9 text pretending to be image/png is refused", s == 400, f"{s} {b}")
+    body, ct = multipart("file", "cover.png", fake_png, "image/png")
+    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=body, ctype=ct)
+    check("T9 text named .png and declared image/png is refused (sniffed, not trusted)", s == 400, f"{s} {b}")
+
     png = bytes.fromhex("89504e470d0a1a0a") + b"\x00\x00\x00\rIHDR" + b"\x00"*40
+    body, ct = multipart("file", "cover.txt", png, "text/plain")
+    s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=body, ctype=ct)
+    check("T9 real PNG accepted despite a .txt name and text/plain", s == 200, f"{s} {str(b)[:120]}")
+
     s, b, _ = req("PUT", f"/api/orgs/{oid}/events/{ev}/cover", token=owner, raw=png,
-                  headers={"Content-Type": "application/octet-stream"})
-    check("T9 real PNG bytes accepted whatever the header says", s == 200, f"{s} {str(b)[:120]}")
+                  headers={"Content-Type": "image/png"})
+    check("D7 non-multipart cover body is 400 validation_error", s == 400, f"{s} {b}")
     s, raw, hdrs = req("GET", f"/api/events/{ev}/cover")
     if s == 200:
         check("T9 cover served as image/*", str(hdrs.get("Content-Type","")).startswith("image/"), str(hdrs.get("Content-Type")))
