@@ -8,7 +8,7 @@ when its route isn't built yet, so the report stays honest instead of red for ab
 """
 import csv, io, json, random, string, sys, urllib.parse, urllib.request, urllib.error, uuid
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.3.128:18080"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
 FAILS, SKIPS = [], []
 
 def req(method, path, body=None, token=None, headers=None, raw=None, ctype=None, timeout=15):
