@@ -226,9 +226,10 @@ func (s *Service) lockPublishedEvent(ctx context.Context, q db.Q, eventID string
 //     ticket type id, empty without a code (filled from the claimed code, eligible ticket
 //     types only, never the fee); NewOrder prices each line through PriceTicket and the
 //     order is free only at total 0;
-//  10. insert the order row and, with a code, its redemption (promos.Record), then the
-//     items, the seats, the counters, and for a free order its tickets and order.paid;
-//     store the response under the key.
+//  10. insert the order row and, with a code, its redemption (promos.Record), then fill:
+//     the seats asked for (HoldSeats, from the merged lines' seats), the items, the
+//     counters, and for a free order its tickets and order.paid; store the response under
+//     the key.
 //
 // Nothing that references a ticket type (items, tickets) is written before step 7: its
 // foreign key check would share-lock the ticket type row and deadlock against another
