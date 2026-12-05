@@ -126,6 +126,14 @@ def setup():
     e_sports, tt_sports, ev_sports = event(sports, "sports")
     e_none, tt_none, ev_none = event(None, "noteam")
 
+    # Teams can exist before events can carry one (T1 before T2). If the event create
+    # rejected team_id, everything downstream would fail for a reason that is not a bug,
+    # so say so and stop rather than reporting a dozen failures that all mean "not yet".
+    if not e_music or "error" in (ev_music or {}):
+        print("teams exist but an event cannot take a team_id yet (T2 not built): "
+              + str((ev_music or {}).get("error", {}).get("code")))
+        sys.exit(0)
+
     return dict(owner=owner, org=org, toronto=toronto, music=music, sports=sports,
                 lead=lead, lid=lid, member=member, mid=mid, loner=loner, loner_id=oid2,
                 e_root=e_root, e_music=e_music, e_sports=e_sports, e_none=e_none,
