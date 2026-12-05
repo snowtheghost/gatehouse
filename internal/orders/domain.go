@@ -3,7 +3,15 @@
 // routes (create with idempotency, pay, cancel, expiry worker).
 package orders
 
-import "github.com/snowtheghost/gatehouse/internal/platform/clock"
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/snowtheghost/gatehouse/internal/events"
+	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
+	"github.com/snowtheghost/gatehouse/internal/platform/clock"
+)
 
 // Order statuses.
 const (
@@ -59,8 +67,122 @@ type Ticket struct {
 	CreatedAt    clock.Time  `json:"created_at"`
 }
 
+// EventRef is what an order needs of its event.
+type EventRef struct {
+	ID       string
+	OrgID    string
+	StartsAt time.Time
+}
+
 // Access says how a caller can see an order (from OrderVisibleTo).
 type Access struct {
 	Buyer  bool // the caller placed the order: may pay or cancel it
 	Member bool // the caller is owner or staff of the event's org: may view it only
+}
+
+// The rules for creating an order (spec "Creating an order"). No SQL, no HTTP.
+
+// Line is one requested order line: {ticket_type_id, quantity}.
+type Line struct {
+	TicketTypeID string `json:"ticket_type_id"`
+	Quantity     int    `json:"quantity"`
+}
+
+// lineCap bounds a summed line so adding lines up can never overflow. It is above every
+// max_per_order (1 to 1,000), so a capped line still fails with max_per_order_exceeded.
+const lineCap = 1_000_000
+
+// MergeLines checks the requested lines and returns the canonical request: lines for the
+// same ticket type added together, sorted by ticket type id (so line order and splitting
+// never make two requests different). It needs at least one line, each with a non-empty
+// ticket type id and a positive quantity (400 validation_error otherwise).
+func MergeLines(lines []Line) ([]Line, error) {
+	if len(lines) == 0 {
+		return nil, apperr.Invalid("items must have at least one line")
+	}
+	sum := map[string]int{}
+	for _, l := range lines {
+		if l.TicketTypeID == "" {
+			return nil, apperr.Invalid("ticket_type_id is required")
+		}
+		if l.Quantity < 1 {
+			return nil, apperr.Invalid("quantity must be a positive integer")
+		}
+		sum[l.TicketTypeID] = min(sum[l.TicketTypeID]+min(l.Quantity, lineCap), lineCap)
+	}
+	out := make([]Line, 0, len(sum))
+	for id, q := range sum {
+		out = append(out, Line{TicketTypeID: id, Quantity: q})
+	}
+	slices.SortFunc(out, func(a, b Line) int { return strings.Compare(a.TicketTypeID, b.TicketTypeID) })
+	return out, nil
+}
+
+// CheckLines is the 400 step, run on the locked ticket types (by id): every line must be a
+// ticket type of eventID and within its max_per_order.
+func CheckLines(eventID string, lines []Line, tts map[string]events.TicketType) error {
+	for _, l := range lines {
+		tt, ok := tts[l.TicketTypeID]
+		if !ok || tt.EventID != eventID {
+			return apperr.Invalid("ticket_type_id is not a ticket type of this event")
+		}
+		if l.Quantity > tt.MaxPerOrder {
+			return apperr.New(apperr.MaxPerOrderExceeded, "at most %d tickets of this type per order", tt.MaxPerOrder)
+		}
+	}
+	return nil
+}
+
+// SalesOpen reports whether tt is on sale at now: from sales_start (if set) until sales_end
+// (if set), and never once the event has started.
+func SalesOpen(tt events.TicketType, eventStart, now time.Time) bool {
+	if tt.SalesStart != nil && now.Before(tt.SalesStart.Time) {
+		return false
+	}
+	if tt.SalesEnd != nil && !now.Before(tt.SalesEnd.Time) {
+		return false
+	}
+	return now.Before(eventStart)
+}
+
+// CheckOnSale is the first 409 step: every line must be on sale at now, else 409
+// sales_closed (all or nothing).
+func CheckOnSale(lines []Line, tts map[string]events.TicketType, eventStart, now time.Time) error {
+	for _, l := range lines {
+		if !SalesOpen(tts[l.TicketTypeID], eventStart, now) {
+			return apperr.New(apperr.SalesClosed, "tickets of this type are not on sale")
+		}
+	}
+	return nil
+}
+
+// CheckRemaining is the last 409 step, run on the LOCKED ticket types: every line needs at
+// most its ticket type's remaining, else 409 sold_out and nothing is held (all or nothing).
+// remaining already excludes units promoted to the waitlist (waitlist.Release keeps them
+// held), so it is exactly what is on public sale.
+func CheckRemaining(lines []Line, locked map[string]events.TicketType) error {
+	for _, l := range lines {
+		if locked[l.TicketTypeID].Remaining < l.Quantity {
+			return apperr.New(apperr.SoldOut, "not enough tickets left")
+		}
+	}
+	return nil
+}
+
+// NewOrder builds the order for checked lines, priced from their ticket types. A total of 0
+// is paid at once (tickets issued now, nothing held); otherwise it is pending and holds its
+// units until now + hold.
+func NewOrder(id, orgID, eventID, buyerID string, lines []Line, tts map[string]events.TicketType, now time.Time, hold time.Duration) Order {
+	o := Order{ID: id, OrgID: orgID, EventID: eventID, UserID: buyerID, Items: make([]Item, len(lines))}
+	for i, l := range lines {
+		o.Items[i] = Item{TicketTypeID: l.TicketTypeID, Quantity: l.Quantity, UnitPriceCents: tts[l.TicketTypeID].PriceCents}
+		o.TotalCents += int64(l.Quantity) * o.Items[i].UnitPriceCents
+	}
+	if o.TotalCents == 0 {
+		o.Status = Paid
+		return o
+	}
+	exp := clock.T(now.Add(hold))
+	o.Status, o.ExpiresAt = Pending, &exp
+	return o
 }

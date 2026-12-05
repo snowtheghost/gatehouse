@@ -79,6 +79,7 @@ func run() error {
 	mediaSvc := media.NewService(pool, media.PG{}, eventsSvc)
 	checkinSvc := checkin.NewService(pool, checkin.PG{}, eventsSvc, webhooksSvc)
 	attendeesSvc := attendees.NewService(pool, attendees.PG{}, eventsSvc)
+	ordersSvc.Wire(eventsSvc, webhooksSvc, waitlistSvc)
 
 	// Routes.
 	p := httpx.NewPipeline(identity.Authenticator{Svc: identitySvc}, orgsSvc, httpx.NewCursors(cursorSecret))
@@ -99,7 +100,12 @@ func run() error {
 	// Workers (order expiry, webhook delivery) start here in later pieces.
 	workCtx, stopWork := context.WithCancel(ctx)
 	waitWebhooks := webhooksSvc.Run(workCtx, webhookWorkers)
-	defer func() { stopWork(); waitWebhooks() }() // before pool.Close: in-flight deliveries finish and are recorded
+	expiryDone := make(chan struct{})
+	go func() { // each second: pending orders past expires_at expire, units released (waitlist first)
+		defer close(expiryDone)
+		ordersSvc.RunExpiry(workCtx, time.Second)
+	}()
+	defer func() { stopWork(); waitWebhooks(); <-expiryDone }() // before pool.Close: in-flight deliveries finish and are recorded
 
 	srv := newServer(cfg.Addr, httpx.Wrap(mux))
 	errc := make(chan error, 1)

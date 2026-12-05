@@ -13,6 +13,8 @@ import (
 // PG is the Postgres Store.
 type PG struct{}
 
+// orderCols and ticketCols are constant column lists concatenated into queries; every value
+// in every query goes through a $n parameter.
 const orderCols = `o.seq, o.id, o.event_id, o.user_id, o.org_id, o.status, o.total_cents, o.expires_at, o.card_last4, o.created_at`
 
 func scanOrder(row pgx.Row, extra ...any) (Order, error) {
@@ -93,4 +95,84 @@ func (PG) IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Ticket, error) { return scanTicket(r) })
+}
+
+// LockPublishedEvent takes the event row FOR SHARE: concurrent orders share it, but a
+// change to the event (piece 3's FOR NO KEY UPDATE, the cancel's UPDATE) waits for orders
+// in flight, and an order waits for such a change and then sees the new status. It is
+// always taken before the ticket type locks, the same order as every event change.
+func (PG) LockPublishedEvent(ctx context.Context, q db.Q, eventID string) (EventRef, error) {
+	var e EventRef
+	err := q.QueryRow(ctx, `SELECT id, org_id, starts_at FROM events WHERE id = $1 AND status = 'published' FOR SHARE`,
+		eventID).Scan(&e.ID, &e.OrgID, &e.StartsAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, errNoRows
+	}
+	return e, err
+}
+
+// ClaimExpired: FOR UPDATE SKIP LOCKED lets several workers (or app instances) run at
+// once without waiting on each other or on an order being paid or cancelled right now;
+// the outer status check makes the move pending -> expired happen at most once.
+func (PG) ClaimExpired(ctx context.Context, q db.Q) (Order, error) {
+	return scanOrder(q.QueryRow(ctx, `UPDATE orders AS o SET status = 'expired', updated_at = now()
+		WHERE o.id = (SELECT id FROM orders WHERE status = 'pending' AND expires_at <= now()
+			ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+		AND o.status = 'pending'
+		RETURNING `+orderCols))
+}
+
+func collectTickets(rows pgx.Rows, err error) ([]Ticket, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Ticket, error) { return scanTicket(r) })
+}
+
+func collectOrders(rows pgx.Rows, err error) ([]Order, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Order, error) { return scanOrder(r) })
+}
+
+func (PG) Tickets(ctx context.Context, q db.Q, orderID string) ([]Ticket, error) {
+	return collectTickets(q.Query(ctx, `SELECT `+ticketCols+` FROM tickets t WHERE t.order_id = $1 ORDER BY t.seq`, orderID))
+}
+
+func (PG) ItemsOf(ctx context.Context, q db.Q, orderIDs []string) (map[string][]Item, error) {
+	rows, err := q.Query(ctx, `SELECT order_id, ticket_type_id, quantity, unit_price_cents FROM order_items
+		WHERE order_id = ANY($1) ORDER BY seq`, orderIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Item{}
+	for rows.Next() {
+		var orderID string
+		var it Item
+		if err := rows.Scan(&orderID, &it.TicketTypeID, &it.Quantity, &it.UnitPriceCents); err != nil {
+			return nil, err
+		}
+		out[orderID] = append(out[orderID], it)
+	}
+	return out, rows.Err()
+}
+
+func (PG) BuyerOrders(ctx context.Context, q db.Q, userID string, after int64, limit int) ([]Order, error) {
+	return collectOrders(q.Query(ctx, `SELECT `+orderCols+` FROM orders o WHERE o.user_id = $1 AND o.seq > $2
+		ORDER BY o.seq LIMIT $3`, userID, after, limit))
+}
+
+// OrgOrders uses orders.org_id (the event's org, copied at creation) and the (org_id, seq) index.
+func (PG) OrgOrders(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]Order, error) {
+	return collectOrders(q.Query(ctx, `SELECT `+orderCols+` FROM orders o WHERE o.org_id = $1 AND o.seq > $2
+		ORDER BY o.seq LIMIT $3`, orgID, after, limit))
+}
+
+// HolderTickets matches holder_email case-insensitively (the (lower(holder_email), seq)
+// index). Tickets only: complimentary tickets have no order, so no join to orders.
+func (PG) HolderTickets(ctx context.Context, q db.Q, email string, after int64, limit int) ([]Ticket, error) {
+	return collectTickets(q.Query(ctx, `SELECT `+ticketCols+` FROM tickets t WHERE lower(t.holder_email) = lower($1)
+		AND t.seq > $2 ORDER BY t.seq LIMIT $3`, email, after, limit))
 }

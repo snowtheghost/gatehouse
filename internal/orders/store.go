@@ -20,4 +20,18 @@ type Store interface {
 	InsertItem(ctx context.Context, q db.Q, orderID string, it Item) error
 	// IssueTickets issues n tickets for one order line, held by the buyer (email and name).
 	IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids []string) ([]Ticket, error)
+
+	// LockPublishedEvent returns the event if it is published, holding its row FOR SHARE
+	// until tx ends; errNoRows otherwise.
+	LockPublishedEvent(ctx context.Context, q db.Q, eventID string) (EventRef, error)
+	// ClaimExpired moves one pending order past its expires_at to expired (skipping orders
+	// another transaction holds) and returns it; errNoRows when there is none.
+	ClaimExpired(ctx context.Context, q db.Q) (Order, error)
+	Tickets(ctx context.Context, q db.Q, orderID string) ([]Ticket, error)
+	// ItemsOf returns the items of the given (already scoped) orders, by order id.
+	ItemsOf(ctx context.Context, q db.Q, orderIDs []string) (map[string][]Item, error)
+	// Lists, oldest first: up to limit rows with seq > after.
+	BuyerOrders(ctx context.Context, q db.Q, userID string, after int64, limit int) ([]Order, error)
+	OrgOrders(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]Order, error)
+	HolderTickets(ctx context.Context, q db.Q, email string, after int64, limit int) ([]Ticket, error)
 }
