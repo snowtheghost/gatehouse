@@ -264,7 +264,7 @@ class Using(Case):
         self.assertEqual(place(a, w, 3, promo_code="ONLY-ONE").status, 201)   # counts from the moment the order is created
         self.assertEqual(redemptions(w, p), 1)
         self.err(place(b, w, 1, promo_code="ONLY-ONE"), 409, "promo_code_exhausted")
-        self.err(place(a, w, 1, promo_code="ONLY-ONE"), 409, "promo_code_exhausted")   # D24: exhausted is checked first
+        self.err(place(a, w, 1, promo_code="ONLY-ONE"), 409, "promo_code_already_used")   # D24: the user's own redemption is checked first
         self.assertEqual(place(b, w, 1).status, 201)                                    # without the code they can still buy
         self.assertEqual(redemptions(w, p), 1)
 
