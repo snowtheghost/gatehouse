@@ -173,9 +173,14 @@ def main():
     if not c2:
         skip("promo codes", "no event")
     else:
+        # Two codes on purpose. One has no cap, so the per-user rule is the only thing that
+        # can refuse a second use by the same person. One is capped at 1, so exhaustion is
+        # the only thing that can refuse the next person. With a single capped code,
+        # "same user twice" is ambiguous: my first version called a correct 409 a failure,
+        # because exhaustion legitimately fires first (Wren's D24 puts it before the user rule).
         s, pc = req("POST", f"/api/orgs/{c2['org']}/events/{c2['event']}/promo-codes",
-                    {"code": "HALF" + rnd(4), "discount_type": "percent", "discount_value": 50,
-                     "max_redemptions": 1}, owner)
+                    {"code": "HALF" + rnd(4), "discount_type": "percent", "discount_value": 50},
+                    owner)
         if s != 201:
             skip("promo codes", f"create {s} {code(pc)}")
         else:
@@ -200,12 +205,22 @@ def main():
                         u1, {"Idempotency-Key": "pr-" + rnd(12)})
             check("the same user cannot redeem it twice", s == 409 and code(o2) == "promo_code_already_used",
                   f"{s} {code(o2)}")
-            # a different user, with max_redemptions 1 already used, is exhausted
-            s, o3 = req("POST", f"/api/events/{c2['event']}/orders",
-                        {"items": [{"ticket_type_id": c2["tt"], "quantity": 1}], "promo_code": pcode},
-                        u2, {"Idempotency-Key": "pr-" + rnd(12)})
-            check("an exhausted code is 409 promo_code_exhausted", s == 409 and code(o3) == "promo_code_exhausted",
-                  f"{s} {code(o3)}")
+            # a capped code, spent by someone, is exhausted for the next person
+            s, pc2 = req("POST", f"/api/orgs/{c2['org']}/events/{c2['event']}/promo-codes",
+                         {"code": "ONE" + rnd(4), "discount_type": "amount", "discount_value": 100,
+                          "max_redemptions": 1}, owner)
+            cap_code = ((pc2.get("promo_code") or pc2) or {}).get("code") if s == 201 else None
+            if cap_code:
+                req("POST", f"/api/events/{c2['event']}/orders",
+                    {"items": [{"ticket_type_id": c2["tt"], "quantity": 1}], "promo_code": cap_code},
+                    u2, {"Idempotency-Key": "pr-" + rnd(12)})
+                s, o3 = req("POST", f"/api/events/{c2['event']}/orders",
+                            {"items": [{"ticket_type_id": c2["tt"], "quantity": 1}], "promo_code": cap_code},
+                            user()[0], {"Idempotency-Key": "pr-" + rnd(12)})
+                check("an exhausted code is 409 promo_code_exhausted",
+                      s == 409 and code(o3) == "promo_code_exhausted", f"{s} {code(o3)}")
+            else:
+                skip("promo exhaustion", f"capped code create {s}")
             # a made-up code is invalid, and says nothing about which reason
             s, o4 = req("POST", f"/api/events/{c2['event']}/orders",
                         {"items": [{"ticket_type_id": c2["tt"], "quantity": 1}], "promo_code": "NOSUCH1"},
