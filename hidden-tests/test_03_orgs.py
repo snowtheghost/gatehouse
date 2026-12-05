@@ -73,6 +73,23 @@ class Orgs(Case):
         mine = items_of(call("GET", "/api/orgs", utok))
         self.assertEqual(mine[0].get("role"), "staff")
 
+    def test_unknown_email_404_comes_before_invalid_role_400(self):
+        # D8. Spec: "return the first that applies in this order: 401, 404, 403, 400, then 409"
+        _, tok = register()
+        org = make_org(tok)
+        p = "/api/orgs/%s/members" % org["id"]
+        self.err(call("POST", p, tok, {"email": email(), "role": "king"}), 404, "not_found")
+        self.err(call("POST", p, tok, {"email": email(), "role": 7}), 404, "not_found")
+        # one problem at a time still answers as before
+        self.err(call("POST", p, tok, {"email": "not-an-email", "role": "staff"}), 400, "validation_error")
+        self.err(call("POST", p, tok, {"role": "staff"}), 400, "validation_error")
+        mail = email()
+        register(mail=mail)
+        self.err(call("POST", p, tok, {"email": mail, "role": "king"}), 400, "validation_error")
+        add_member(tok, org["id"], mail, "staff")
+        self.err(call("POST", p, tok, {"email": mail, "role": "king"}), 400, "validation_error")   # 400 before 409
+        self.err(call("POST", p, tok, {"email": mail, "role": "owner"}), 409, "already_member")
+
     def test_staff_cannot_manage_members_403(self):
         _, otok = register()
         org = make_org(otok)
