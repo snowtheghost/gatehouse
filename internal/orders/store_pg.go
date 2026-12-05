@@ -46,13 +46,14 @@ func (PG) OrderInOrg(ctx context.Context, q db.Q, orgID, orderID string) (Order,
 		WHERE e.org_id = $1 AND o.id = $2`, orgID, orderID))
 }
 
-// OrderVisibleTo finds the order only if userID is its buyer or a member of its event's org.
+// OrderVisibleTo finds the order only if userID is its buyer or a member of its event's org,
+// with the member's role and the event's team, so the service can apply the team scope.
 func (PG) OrderVisibleTo(ctx context.Context, q db.Q, userID, orderID string) (Order, Access, error) {
 	var a Access
-	o, err := scanOrder(q.QueryRow(ctx, `SELECT `+orderCols+`, o.user_id = $1, m.user_id IS NOT NULL
+	o, err := scanOrder(q.QueryRow(ctx, `SELECT `+orderCols+`, o.user_id = $1, m.user_id IS NOT NULL, coalesce(m.role, ''), e.team_id
 		FROM orders o JOIN events e ON e.id = o.event_id
 		LEFT JOIN memberships m ON m.org_id = e.org_id AND m.user_id = $1
-		WHERE o.id = $2 AND (o.user_id = $1 OR m.user_id IS NOT NULL)`, userID, orderID), &a.Buyer, &a.Member)
+		WHERE o.id = $2 AND (o.user_id = $1 OR m.user_id IS NOT NULL)`, userID, orderID), &a.Buyer, &a.Member, &a.Role, &a.TeamID)
 	return o, a, err
 }
 
@@ -188,10 +189,13 @@ func (PG) BuyerOrders(ctx context.Context, q db.Q, userID string, after int64, l
 		ORDER BY o.seq LIMIT $3`, userID, after, limit))
 }
 
-// OrgOrders uses orders.org_id (the event's org, copied at creation) and the (org_id, seq) index.
-func (PG) OrgOrders(ctx context.Context, q db.Q, orgID string, after int64, limit int) ([]Order, error) {
-	return collectOrders(q.Query(ctx, `SELECT `+orderCols+` FROM orders o WHERE o.org_id = $1 AND o.seq > $2
-		ORDER BY o.seq LIMIT $3`, orgID, after, limit))
+// OrgOrders uses orders.org_id (the event's org, copied at creation) and the (org_id, seq)
+// index. The team filter is teams.Scope's covered rule, as parameters: $2 is All(), $3 the
+// covered team ids; in SQL, so every page is full and no hidden order is ever read.
+func (PG) OrgOrders(ctx context.Context, q db.Q, orgID string, all bool, covered []string, after int64, limit int) ([]Order, error) {
+	return collectOrders(q.Query(ctx, `SELECT `+orderCols+` FROM orders o JOIN events e ON e.id = o.event_id AND e.org_id = o.org_id
+		WHERE o.org_id = $1 AND ($2 OR e.team_id IS NULL OR e.team_id = ANY($3)) AND o.seq > $4
+		ORDER BY o.seq LIMIT $5`, orgID, all, covered, after, limit))
 }
 
 // HolderTickets matches holder_email case-insensitively (the (lower(holder_email), seq)

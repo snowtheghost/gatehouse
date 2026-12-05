@@ -8,20 +8,28 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/idem"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 )
 
 type refundHandlers struct{ svc *Refunds }
 
-// RegisterRefunds mounts the refund and ledger routes (piece 6). Both are owner only:
-// httpx.Org answers 401, then 404 (not a member, or the order is not this org's), then 403.
+// RegisterRefunds mounts the refund and ledger routes (piece 6). Both admit owners and
+// staff; the load step then decides by the team scope (Addendum A, "Leads"): httpx.Org
+// answers 401, then 404 (not a member, or the order is not this org's), then the load
+// step's 404 (an event the caller cannot see) and 403 (owner or lead only, D15 and D16),
+// before the body or the query is read.
 func RegisterRefunds(mux *http.ServeMux, p *httpx.Pipeline, svc *Refunds) {
 	h := refundHandlers{svc: svc}
-	mux.Handle("POST /api/orgs/{orgId}/orders/{orderId}/refunds", httpx.Org(p, httpx.OwnerOnly, h.loadOrder, h.refund))
-	mux.Handle("GET /api/orgs/{orgId}/ledger", httpx.Org(p, httpx.OwnerOnly, httpx.NoLoad, h.ledger))
+	mux.Handle("POST /api/orgs/{orgId}/orders/{orderId}/refunds", httpx.Org(p, httpx.OwnerOrStaff, h.loadOrder, h.refund))
+	mux.Handle("GET /api/orgs/{orgId}/ledger", httpx.Org(p, httpx.OwnerOrStaff, h.ledgerScope, h.ledger))
 }
 
 func (h refundHandlers) loadOrder(c *httpx.Ctx) (orders.Order, error) {
-	return h.svc.Order(c.Context(), c.OrgID, c.PathValue("orderId"))
+	return h.svc.Order(c.Context(), c.OrgID, c.PathValue("orderId"), c.Caller.UserID, c.Role)
+}
+
+func (h refundHandlers) ledgerScope(c *httpx.Ctx) (teams.Scope, error) {
+	return h.svc.LedgerScope(c.Context(), c.OrgID, c.Caller.UserID, c.Role)
 }
 
 // refund: 400 for the key and the body, then the service (409 for state, 400 for tickets
@@ -37,7 +45,7 @@ func (h refundHandlers) refund(c *httpx.Ctx, o orders.Order) error {
 	if err := c.Decode(&b); err != nil {
 		return err
 	}
-	status, body, err := h.svc.Refund(c.Context(), c.Caller.UserID, c.OrgID, o.ID, key, b.TicketIDs)
+	status, body, err := h.svc.Refund(c.Context(), c.Caller.UserID, c.OrgID, o, key, b.TicketIDs)
 	if err != nil {
 		return err
 	}
@@ -52,12 +60,12 @@ type ledgerPage struct {
 
 func ledgerSeq(e LedgerEntry) int64 { return e.Seq }
 
-func (h refundHandlers) ledger(c *httpx.Ctx, _ struct{}) error {
+func (h refundHandlers) ledger(c *httpx.Ctx, sc teams.Scope) error {
 	req, err := c.PageParams()
 	if err != nil {
 		return err
 	}
-	rows, summary, err := h.svc.Ledger(c.Context(), c.OrgID, req.After, req.Fetch())
+	rows, summary, err := h.svc.Ledger(c.Context(), c.OrgID, sc, req.After, req.Fetch())
 	if err != nil {
 		return err
 	}

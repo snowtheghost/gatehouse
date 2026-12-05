@@ -43,7 +43,7 @@ func (s *Service) Pay(ctx context.Context, userID, orderID string, card Card) (o
 			return err
 		}
 		v = orders.View{Order: o, Tickets: tickets}
-		return s.webhooks.Emit(ctx, tx, o.OrgID, webhooks.OrderPaid, map[string]any{"order": o, "tickets": tickets})
+		return s.webhooks.Emit(ctx, tx, o.OrgID, o.EventID, webhooks.OrderPaid, map[string]any{"order": o, "tickets": tickets})
 	})
 	return v, err
 }

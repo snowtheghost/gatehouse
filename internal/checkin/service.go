@@ -51,7 +51,7 @@ func (s *Service) CheckIn(ctx context.Context, orgID, eventID, code string) (Tic
 		if err != nil {
 			return err
 		}
-		return s.webhooks.Emit(ctx, tx, orgID, webhooks.TicketCheckedIn, map[string]any{"ticket": t})
+		return s.webhooks.Emit(ctx, tx, orgID, eventID, webhooks.TicketCheckedIn, map[string]any{"ticket": t})
 	})
 	return t, err
 }

@@ -8,20 +8,26 @@ import (
 
 type handlers struct{ svc *Service }
 
-// Register mounts the webhook routes. All four are owner only.
+// Register mounts the webhook routes. All four admit owners and staff; who may act is then
+// decided by Manager in the load step (Addendum A: an owner all, a lead their own, other
+// staff 403), still before the body or the query is read.
 func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	h := handlers{svc}
-	mux.Handle("POST /api/orgs/{orgId}/webhooks", httpx.Org(p, httpx.OwnerOnly, httpx.NoLoad, h.create))
-	mux.Handle("GET /api/orgs/{orgId}/webhooks", httpx.Org(p, httpx.OwnerOnly, httpx.NoLoad, h.list))
-	mux.Handle("DELETE /api/orgs/{orgId}/webhooks/{webhookId}", httpx.Org(p, httpx.OwnerOnly, h.load, h.delete))
-	mux.Handle("GET /api/orgs/{orgId}/webhooks/{webhookId}/deliveries", httpx.Org(p, httpx.OwnerOnly, h.load, h.deliveries))
+	mux.Handle("POST /api/orgs/{orgId}/webhooks", httpx.Org(p, httpx.OwnerOrStaff, h.manager, h.create))
+	mux.Handle("GET /api/orgs/{orgId}/webhooks", httpx.Org(p, httpx.OwnerOrStaff, h.manager, h.list))
+	mux.Handle("DELETE /api/orgs/{orgId}/webhooks/{webhookId}", httpx.Org(p, httpx.OwnerOrStaff, h.load, h.delete))
+	mux.Handle("GET /api/orgs/{orgId}/webhooks/{webhookId}/deliveries", httpx.Org(p, httpx.OwnerOrStaff, h.load, h.deliveries))
+}
+
+func (h handlers) manager(c *httpx.Ctx) (Manager, error) {
+	return h.svc.Manager(c.Context(), c.OrgID, c.Caller.UserID, c.Role)
 }
 
 func (h handlers) load(c *httpx.Ctx) (Webhook, error) {
-	return h.svc.Find(c.Context(), c.OrgID, c.PathValue("webhookId"))
+	return h.svc.Find(c.Context(), c.OrgID, c.PathValue("webhookId"), c.Caller.UserID, c.Role)
 }
 
-func (h handlers) create(c *httpx.Ctx, _ struct{}) error {
+func (h handlers) create(c *httpx.Ctx, m Manager) error {
 	var b struct {
 		URL    string   `json:"url"`
 		Events []string `json:"events"`
@@ -29,7 +35,7 @@ func (h handlers) create(c *httpx.Ctx, _ struct{}) error {
 	if err := c.Decode(&b); err != nil {
 		return err
 	}
-	w, secret, err := h.svc.Create(c.Context(), c.OrgID, b.URL, b.Events)
+	w, secret, err := h.svc.Create(c.Context(), c.OrgID, m, b.URL, b.Events)
 	if err != nil {
 		return err
 	}
@@ -39,12 +45,12 @@ func (h handlers) create(c *httpx.Ctx, _ struct{}) error {
 	}{w, secret})
 }
 
-func (h handlers) list(c *httpx.Ctx, _ struct{}) error {
+func (h handlers) list(c *httpx.Ctx, m Manager) error {
 	page, err := c.PageParams()
 	if err != nil {
 		return err
 	}
-	rows, err := h.svc.List(c.Context(), c.OrgID, page)
+	rows, err := h.svc.List(c.Context(), c.OrgID, m, page)
 	if err != nil {
 		return err
 	}
