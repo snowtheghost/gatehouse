@@ -25,9 +25,12 @@ const (
 	TicketCheckedIn  = "ticket.checked_in"
 	WaitlistPromoted = "waitlist.promoted"
 	EventCancelled   = "event.cancelled"
+	// TicketTransferred is Addendum B's new type: data is {ticket, from_email, to_email}, no code (D33).
+	TicketTransferred = "ticket.transferred"
 )
 
-var eventTypes = map[string]bool{OrderPaid: true, OrderRefunded: true, TicketCheckedIn: true, WaitlistPromoted: true, EventCancelled: true}
+var eventTypes = map[string]bool{OrderPaid: true, OrderRefunded: true, TicketCheckedIn: true, WaitlistPromoted: true, EventCancelled: true,
+	TicketTransferred: true}
 
 // Outbox row states.
 const (

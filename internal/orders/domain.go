@@ -78,23 +78,27 @@ func PriceTicket(priceCents, discountCents, feeCents int64, taxBps int) TicketPr
 	return TicketPrice{PricePaid: paid, Fee: feeCents, Tax: ((paid+feeCents)*int64(taxBps) + 5000) / 10000}
 }
 
-// Ticket is an issued ticket. Code is shown to the buyer and to the org; webhooks.Emit
-// strips it from every webhook (T17).
+// Ticket is an issued ticket. Code is shown to its holder and to the org; webhooks.Emit
+// strips it from every webhook (T17), and WithoutCode removes it from the views of anyone
+// who no longer holds the ticket (T29, D32, D34).
 type Ticket struct {
-	Seq            int64       `json:"-"`
-	ID             string      `json:"id"`
-	OrderID        *string     `json:"order_id"` // null for complimentary (CSV-imported) tickets
-	EventID        string      `json:"event_id"`
-	TicketTypeID   string      `json:"ticket_type_id"`
-	HolderEmail    string      `json:"holder_email"`
-	HolderName     string      `json:"holder_name"`
-	Code           string      `json:"code"`
+	Seq          int64   `json:"-"`
+	ID           string  `json:"id"`
+	OrderID      *string `json:"order_id"` // null for complimentary (CSV-imported) tickets
+	EventID      string  `json:"event_id"`
+	TicketTypeID string  `json:"ticket_type_id"`
+	HolderEmail  string  `json:"holder_email"`
+	HolderName   string  `json:"holder_name"`
+	// Code is never empty in the database; it is "" only after WithoutCode, and omitempty
+	// then leaves the key out entirely (D32: "no code key at all").
+	Code           string      `json:"code,omitempty"`
 	Status         string      `json:"status"`
 	PricePaidCents int64       `json:"price_paid_cents"` // what it cost, fixed at order create (Addendum B)
 	FeeCents       int64       `json:"fee_cents"`
 	TaxCents       int64       `json:"tax_cents"`
 	RefundedCents  int64       `json:"refunded_cents"` // 0 until it is void (D27)
 	CheckedInAt    *clock.Time `json:"checked_in_at"`
+	TransferCount  int         `json:"transfer_count"` // Addendum B: times it changed hands, 0 to 3
 	CreatedAt      clock.Time  `json:"created_at"`
 }
 

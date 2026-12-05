@@ -453,20 +453,48 @@ func (s *Service) RunExpiry(ctx context.Context, every time.Duration) {
 }
 
 // Get is GET /api/orders/{orderId}: the order and its tickets for its buyer or an owner or
-// staff member of the event's org; 404 for anyone else (scoped loader).
-func (s *Service) Get(ctx context.Context, userID, orderID string) (View, error) {
-	o, _, err := s.OrderVisibleTo(ctx, s.pool, userID, orderID)
+// staff member of the event's org; 404 for anyone else (scoped loader). The buyer (email is
+// theirs) sees every ticket but not the code of one someone else now holds (BuyerView, D32);
+// owners and staff who are not the buyer see every code.
+func (s *Service) Get(ctx context.Context, userID, email, orderID string) (View, error) {
+	o, a, err := s.OrderVisibleTo(ctx, s.pool, userID, orderID)
 	if err != nil {
 		return View{}, err
 	}
 	tickets, err := s.store.Tickets(ctx, s.pool, o.ID)
+	if a.Buyer {
+		tickets = BuyerView(tickets, email)
+	}
 	return View{Order: o, Tickets: tickets}, err
 }
 
-// BuyerOrders lists userID's orders, oldest first (up to fetch rows after seq after).
-func (s *Service) BuyerOrders(ctx context.Context, userID string, after int64, fetch int) ([]Order, error) {
+// BuyerOrder is an order in GET /api/me/orders: the order with its tickets, as its buyer
+// sees them ("still show the buyer every ticket of their order", D32).
+type BuyerOrder struct {
+	Order
+	Tickets []Ticket `json:"tickets"`
+}
+
+// BuyerOrders lists userID's orders (email is theirs), oldest first (up to fetch rows after
+// seq after), each with its tickets through BuyerView.
+func (s *Service) BuyerOrders(ctx context.Context, userID, email string, after int64, fetch int) ([]BuyerOrder, error) {
 	list, err := s.store.BuyerOrders(ctx, s.pool, userID, after, fetch)
-	return s.withItemsAll(ctx, list, err)
+	if list, err = s.withItemsAll(ctx, list, err); err != nil || len(list) == 0 {
+		return []BuyerOrder{}, err
+	}
+	orderIDs := make([]string, len(list))
+	for i, o := range list {
+		orderIDs[i] = o.ID
+	}
+	tickets, err := s.store.TicketsOf(ctx, s.pool, orderIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BuyerOrder, len(list))
+	for i, o := range list {
+		out[i] = BuyerOrder{Order: o, Tickets: BuyerView(tickets[o.ID], email)}
+	}
+	return out, nil
 }
 
 // OrgOrders lists the orders for the events of orgID that userID covers (Addendum A, rule

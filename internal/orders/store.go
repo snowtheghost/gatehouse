@@ -45,4 +45,17 @@ type Store interface {
 	// team or a team in covered (Addendum A: the caller's teams.Scope).
 	OrgOrders(ctx context.Context, q db.Q, orgID string, all bool, covered []string, after int64, limit int) ([]Order, error)
 	HolderTickets(ctx context.Context, q db.Q, email string, after int64, limit int) ([]Ticket, error)
+	// TicketsOf returns the tickets of the given (already scoped) orders, by order id.
+	TicketsOf(ctx context.Context, q db.Q, orderIDs []string) (map[string][]Ticket, error)
+
+	// Transfers (Addendum B). TicketHeldBy and LockTicketHeldBy find a ticket only while
+	// email is its holder (lower() on both sides); errNoRows otherwise.
+	TicketHeldBy(ctx context.Context, q db.Q, email, ticketID string) (Ticket, error)
+	// ShareTransferEvent holds the event row FOR SHARE until tx ends, in any status.
+	ShareTransferEvent(ctx context.Context, q db.Q, eventID string) (TransferEvent, error)
+	// LockTicketHeldBy holds the ticket row FOR UPDATE until tx ends.
+	LockTicketHeldBy(ctx context.Context, q db.Q, orgID, eventID, ticketID, email string) (Ticket, error)
+	// MoveTicket gives the locked, valid ticket to toEmail with a new code and one more
+	// transfer, and returns it; errNoRows if it is no longer valid or at the limit.
+	MoveTicket(ctx context.Context, q db.Q, orgID, ticketID, toEmail, code string) (Ticket, error)
 }
