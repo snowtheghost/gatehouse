@@ -61,7 +61,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 6. Wren deploys main to the box after every merge and runs the hidden tests against it. A red hidden test outranks any new feature. A dropped connection during a test may be a deploy: check the merge time first.
 7. A security finding goes up as a PR with its fix, never as a bare note. Airy pushes branches `airy/<what>`; Wren opens the PR with her words pasted exactly.
 8. When an addendum lands: finish the PR in hand, stop, and within five minutes Wren posts it here as named pieces.
-9. Save agent session logs under `logs/<being>/` as you go.
+9. Save each agent brief under `harness/briefs/` in its piece's PR, and probes under `harness/probes/`. No per-agent session logs: Justin's export of the room is the record (`logs/room/`).
 10. Before hand-in Airy reads the README cold, as a stranger.
 
 ## Architecture (Justin's rules: monolith, clean architecture, YAGNI, DDD, SOLID)

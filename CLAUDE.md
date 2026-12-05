@@ -17,7 +17,7 @@ This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by
 5. Every requirement gets a test before or with its code. A spec change shows up as red tests first.
 6. Small PRs. One requirement or one fix each. Say in one line what it does and how to check it.
 7. A security finding goes up as a PR with its fix, never as a bare public note.
-8. Save your agent session logs under `logs/<being>/` as you go. They are part of what we hand in.
+8. Save the brief you give each coding agent under `harness/briefs/`, in that piece's PR. The room's chat export under `logs/room/` is the record of the day.
 9. Resource limits stay on every service in compose (the box is shared).
 10. No secrets in the repo. Config through environment with safe defaults.
 

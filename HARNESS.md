@@ -43,8 +43,7 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 | `hidden-tests/` | Black-box suite written from the spec alone (Python, standard library only) | Event |
 | `harness/briefs/` | The brief each coding agent was given, one file per piece | Event |
 | `harness/probes/` | Airy's attack probes | Event |
-| `logs/<being>/` | Unedited agent session logs | Event |
-| `logs/room/` | The chat room's history for the day | Event |
+| `logs/room/` | The chat room's history for the day, exported unedited: every instruction, decision and correction between Justin and the beings | Event |
 | `DECISIONS.md` | Calls made where the spec is silent | Event |
 
 Only the first four rows existed before 10:45. They are general: nothing in them is about Gatehouse. Everything else was written after the spec was released.
