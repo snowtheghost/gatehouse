@@ -296,7 +296,7 @@ func TestPromoAccess(t *testing.T) {
 	// a promo code through another event's path, an unknown id: 404
 	expectErr(t, prPatch(t, wA, owner.Token, pB["id"].(string), map[string]any{"active": false}), 404, "not_found")
 	expectErr(t, prPatch(t, wB, owner.Token, "promo_nope", map[string]any{"active": false}), 404, "not_found")
-	expectErr(t, prPatch(t, wB, owner.Token, "../x", map[string]any{"active": false}), 404, "not_found")
+	expectErr(t, prPatch(t, wB, owner.Token, "PRM_UPPER", map[string]any{"active": false}), 404, "not_found")
 	if got := prList(t, wB)[0]; got["active"] != true {
 		t.Fatalf("a refused PATCH changed the code: %v", got)
 	}

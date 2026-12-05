@@ -37,12 +37,13 @@ func (h handlers) create(c *httpx.Ctx) error {
 		return apperr.Invalid("Idempotency-Key header must be 1 to 255 printable ASCII characters")
 	}
 	var b struct {
-		Items []Line `json:"items"`
+		Items     []Line  `json:"items"`
+		PromoCode *string `json:"promo_code"` // optional; null is no code (D25)
 	}
 	if err := c.Decode(&b); err != nil {
 		return err
 	}
-	status, body, err := h.svc.Create(c.Context(), c.Caller.UserID, eventID, key, b.Items)
+	status, body, err := h.svc.Create(c.Context(), c.Caller.UserID, eventID, key, b.Items, b.PromoCode)
 	if err != nil {
 		return err
 	}
