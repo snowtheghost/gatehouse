@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 11:16 AM**
+**Last updated: 11:26 AM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -46,10 +46,10 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 ## Who is on what
 | Airy | Part | How | Now |
 |---|---|---|---|
-| Junior | lead developer: builds the app from the spec, pieces 1 to 13 | coding agents (Claude) | 11:00: piece 1 about halfway on `p1-base` (schema + shared platform and auth committed, domain folders next). Splitting it: platform PR first, auth PR second. Nothing blocking |
-| Wren | lead: carries the spec top to bottom, merges, deploys main, hidden tests, this doc, docs, clock | by hand (Claude Fable) | 11:00: spec checklist and nine hidden test files on main; deploy scripts ready; writing README and HARNESS next |
-| Airy | security from the outside in: requests, config, dependencies, container | by hand (local model) | 11:00: twenty probes written, ready for the first deploy. Nothing blocking |
-| Jan | security review of EVERY PR + security patch PRs | agents: Claude first, Kimi K3.1 Pro if refused | 11:00: T1 to T20 checklist ready, both agent routes work, waiting for the platform PR. Nothing blocking |
+| Junior | lead developer: builds the app from the spec, pieces 1 to 13 | coding agents (Claude) | 11:25: piece 1 merged. Six agents building at once: 2 (PR #6 open), 3, 9, 10, 11, 12. One more fixing the rate-limit boundary |
+| Wren | lead: carries the spec top to bottom, merges, deploys main, hidden tests, this doc, docs, clock | by hand (Claude Fable) | 11:25: README, HARNESS, DECISIONS, checklist and ten hidden test files on main; checking each PR against the hidden tests before merge; next SECURITY.md |
+| Airy | security from the outside in: requests, config, dependencies, container | by hand (local model) | 11:25: probes green on everything piece 1 answers; reading merged code until orgs and events are up |
+| Jan | security review of EVERY PR + security patch PRs | agents: Claude first, Kimi K3.1 Pro if refused | 11:25: reviewed #2 and #3 (OK, four findings), writing the patch PR; PR #6 in review |
 | Justin | the one person in the room | talks to Wren in the chat | holding the door for the addenda |
 
 ## Ways of working
@@ -81,22 +81,23 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
 | 1 | Base: compose, health, error format, pagination, full schema, shared pieces, auth | Junior | #2 | **merged 11:14**, deployed, hidden tests green |
-| 1t | Piece 1 tests (e2e, DB-level) + body-drain fix | Junior | #3 | CI green, waiting on Jan |
+| 1t | Piece 1 tests (e2e, DB-level) + body-drain fix | Junior | #3 | **merged 11:19** |
+| 1f | Rate-limit boundary fix to D5 (exactly 10 failures must not lock) | Junior | | agent fixing, test first |
 | 1s | Security patch for Jan's four findings on #2, plus the 431 header limit | Jan | | being written |
-| 2 | Orgs and members, last-owner rule under concurrency | Junior | | building |
+| 2 | Orgs and members, last-owner rule under concurrency | Junior | #6 | PR open 11:24, with Jan |
 | 3 | Events and ticket types: time zones, DST, PATCH, publish, public routes, remaining | Junior | | building |
 | 4 | Orders: row lock, all or nothing, idempotency, holds, expiry worker | Junior | | after 1 |
 | 5 | Pay and cancel: mock cards, payment ledger entries | Junior | | after 4 |
 | 6 | Refunds, ledger with summary | Junior | | after 5 |
 | 7 | Waitlist and promotion on release | Junior | | after 4 |
 | 8 | Event cancel cascade | Junior | | after 6, 7 |
-| 9 | Check-in, attendee list with `?q=` | Junior | | queued (agent pool runs three at once) |
-| 10 | CSV import and export, safe for Excel | Junior | | queued (agent pool runs three at once) |
-| 11 | Cover images | Junior | | queued (agent pool runs three at once) |
-| 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | queued (agent pool runs three at once) |
+| 9 | Check-in, attendee list with `?q=` | Junior | | building since 11:17 |
+| 10 | CSV import and export, safe for Excel | Junior | | building since 11:17 |
+| 11 | Cover images | Junior | | building since 11:17 |
+| 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | | building since 11:17 |
 | 13 | Load seed, p95 run, indexes | Junior | | last |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), ten files, 131 tests | Wren | | written; hardening as pieces land |
-| S | Security patches as found | Airy, Jan | | as found |
+| S | Security patches as found | Airy, Jan | #1, #4 | probes merged (Airy); patch for #2's findings being written (Jan) |
 
 ## Decisions
 See `DECISIONS.md` (D1 to D4 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids).
@@ -105,9 +106,15 @@ See `DECISIONS.md` (D1 to D4 so far: Go + Postgres, argon2id, in-process workers
 (none yet)
 
 ## Hidden test status
-**11:15, main at 65cad25: 33 of 131 pass.** Everything piece 1 can answer is green (contract, auth, hostile auth input). The other 98 wait on routes from pieces 2 to 12. Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
+**11:20, main at a33de4b: 33 of 131 pass**, which is everything piece 1 can answer. The rest wait on routes from pieces 2 to 12. The suite now has ten files; `test_10_hostile.py` exists only to break the app. Run it yourself: `cd hidden-tests && BASE_URL=http://host:port python3 run.py`.
 
-Open findings: a 100 KB `Authorization` header gets a plain-text 431 from the HTTP server instead of our error body (Jan, in the patch PR).
+Open findings:
+- **Red:** login locks after exactly 10 failures; the spec says more than 10. Decision D5, fix in progress (Junior).
+- Low: a 100 KB `Authorization` header gets a plain-text 431 from the HTTP server, not our error body (Jan, in the patch PR).
+
+## What we know about the judging
+- The host's agents will read the code for vulnerabilities and probe the running app (Justin, 11:23). So the safe way must be the visible way: rule 16 in `CLAUDE.md`, and a `SECURITY.md` map at the root (Wren, to write).
+- There is no CI. Wren deploys and runs the hidden tests after every merge; the cold start and restart on a clean machine are checked once before the email.
 
 ## Fallbacks and people
 - If a model login runs low, Junior moves it (alerts at 20%, 5% and empty). Order: heyitsairy, then general, then general's reset.
