@@ -168,6 +168,42 @@ def main():
             check("tax is worked out per ticket and rounded up on halves (326, not 325)", got == 326,
                   f"got {got}; 326 is per ticket with halves up, 325 is the order-total mistake")
 
+    print("\n=== 1c. a replay returns the stored answer, whatever changed since (D43) ===")
+    c_r = org_with_event(owner, price=1000)
+    if not c_r:
+        skip("replay after a change", "no event")
+    else:
+        s, pc_r = req("POST", f"/api/orgs/{c_r['org']}/events/{c_r['event']}/promo-codes",
+                      {"code": "REPLAY" + rnd(3), "discount_type": "percent", "discount_value": 10},
+                      owner)
+        rcode = ((pc_r.get("promo_code") or pc_r) or {}).get("code") if s == 201 else None
+        buyer_r, _ = user()
+        key = "rp-" + rnd(12)
+        body_r = {"items": [{"ticket_type_id": c_r["tt"], "quantity": 1}]}
+        if rcode: body_r["promo_code"] = rcode
+        s1, o1 = req("POST", f"/api/events/{c_r['event']}/orders", body_r, buyer_r,
+                     {"Idempotency-Key": key})
+        if s1 != 201:
+            skip("replay after a change", f"first order {s1} {code(o1)}")
+        else:
+            first_id = (o1.get("order") or o1).get("id")
+            # Change everything that would normally refuse a fresh order with this body:
+            # switch the promo off, and drop max_per_order under the order's quantity.
+            if rcode:
+                promo_id = (pc_r.get("promo_code") or pc_r).get("id")
+                req("PATCH", f"/api/orgs/{c_r['org']}/events/{c_r['event']}/promo-codes/{promo_id}",
+                    {"active": False}, owner)
+            req("PATCH", f"/api/orgs/{c_r['org']}/events/{c_r['event']}/ticket-types/{c_r['tt']}",
+                {"max_per_order": 1}, owner)
+            # A brand new order with the same body would now fail; the replay must not.
+            s2, o2 = req("POST", f"/api/events/{c_r['event']}/orders", body_r, buyer_r,
+                         {"Idempotency-Key": key})
+            check("a replay still answers 201 after the promo was switched off (D43)", s2 == 201,
+                  f"{s2} {code(o2)}")
+            check("...and it is the original order, not a new one",
+                  ((o2 or {}).get("order") or o2 or {}).get("id") == first_id,
+                  str(((o2 or {}).get("order") or o2 or {}).get("id")))
+
     print("\n=== 2. a promo code must not survive its own order ===")
     c2 = org_with_event(owner, price=1000)
     if not c2:
