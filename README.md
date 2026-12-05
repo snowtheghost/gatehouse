@@ -77,9 +77,10 @@ Tests that depend on timing (order expiry, webhook retries) need the app started
 
 ## Known limitations
 
-As of 12:27 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
+As of 12:41 PM on 5 December. `LIVE.md` has the state of the build; `SECURITY.md` has the detail on the first four.
 
 - **Not built yet:** cancelling an event. Everything else in the base spec is in and checked from outside.
+- An unpaid hold is not forced to disk before the response (see D11 in `DECISIONS.md`). A database crash in the fraction of a second after an order is created can lose that hold; it cannot lose a payment, a ticket or a refund.
 - Request headers over 1 MiB in total get a plain-text 431 from Go's HTTP server, not the spec's JSON error body.
 - A header value holding a DEL character (0x7f) gets a plain-text 400 from Go's HTTP server, and the client may see a connection reset.
 - The login rate limit is per email, as the spec defines it. There is no limit per client address.

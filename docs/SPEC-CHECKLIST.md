@@ -119,7 +119,7 @@ States (updated 12:31 PM by Wren, from runs against main): `green` means every c
 ## Non-functional
 | # | Rule | Piece | Test | State |
 |---|---|---|---|---|
-| N1 | p95 under 500 ms with 50 clients on public event list and detail, order detail, org order list, attendee list, ledger, order creation; org with 100 events, 10,000 tickets, 5,000 ledger entries | 13 | Junior's load run | part: Wren ran the load tooling on a copy of main at 12:25 with the spec's dataset, 50 clients, 60 s: every named route p95 under 90 ms. Junior measured the worst case for order creation (all 50 clients on one ticket type) at 290 to 545 ms; a fix is being tried |
+| N1 | p95 under 500 ms with 50 clients on public event list and detail, order detail, org order list, attendee list, ledger, order creation; org with 100 events, 10,000 tickets, 5,000 ledger entries | 13 | Junior's load run | green on our machine: the spec's dataset, 50 clients, 60 s, every named route p95 under 90 ms (Wren, 12:25). Worst case for order creation, all 50 clients on one ticket type: 138 and 127 ms after D11 (Wren, 12:37). The judges' machine may differ |
 | N2 | No secrets in logs or in responses where they don't belong | all | review | - |
 | N3 | No hardcoded credentials; config from compose environment | 1 | review | - |
 

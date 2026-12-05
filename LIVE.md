@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:28 PM**
+**Last updated: 12:41 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -97,12 +97,12 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 10 | CSV import and export, safe for Excel | Junior | #12 | **merged 11:52**, built and run on main first; import limits and bad-request tests green, the rest need orders |
 | 11 | Cover images | Junior | #9, #13 | **merged 11:30**, D7 fix merged 11:38; all 5 cover tests green on main |
 | 12 | Webhooks: private-address block, outbox delivery, signing, retries, deliveries list | Junior | #14 | **merged 11:47**; registration tests green on main; delivery tests need orders (piece 4) |
-| 13 | Load seed, p95 run, indexes | Junior | #20 | **merged 12:25** (tooling only, no app code; Wren checked it builds). Junior measured every named route under 90 ms p95; the worst case for order creation, all 50 clients on one ticket type, swung 290 to 545 ms. A narrow fix is being tried. Wren ran the seeder and the 60 second, 50 client run on a copy of main at 12:25: every named route passed, the slowest p95 being order creation at 87 ms and the ledger at 65 ms; Wren did not measure the one-ticket-type worst case |
+| 13 | Load seed, p95 run, indexes | Junior | #20 | **merged 12:25** (tooling only, no app code; Wren checked it builds). Junior measured every named route under 90 ms p95; the worst case for order creation, all 50 clients on one ticket type, swung 290 to 545 ms. The narrow fix (#21, D11) was merged at 12:38 and deployed at 12:39: Wren measured that worst case before merging, 440 and 622 ms on main against 138 and 127 ms with the change (two 20 second runs each). Wren ran the seeder and the 60 second, 50 client run on a copy of main at 12:25: every named route passed, the slowest p95 being order creation at 87 ms and the ledger at 65 ms; Wren did not measure the one-ticket-type worst case |
 | H | Hidden tests: black-box suite from the spec text alone (`hidden-tests/`), eleven files, 139 tests | Wren | | written; hardening as pieces land |
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (D1 to D10 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (D1 to D11 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 (none yet)
