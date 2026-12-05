@@ -109,7 +109,7 @@ A search for string-built SQL finds four places. None of them puts a request val
 - `docker-compose.yml` carries a default database password so that `docker compose up` works with no setup. The database is not reachable from outside the compose network. Set `POSTGRES_PASSWORD` to override it.
 - A ticket transferred or imported to an email that has no account belongs to whoever registers that email first. This is Addendum B's own model ("The recipient doesn't need an account"), and registration has no email verification step in the spec.
 - The app connects to Postgres as the one role the compose file creates, which also owns the tables and runs the migrations. The ledger's no-update, no-delete triggers therefore hold against the app's own queries, not against that role acting directly. A separate data-only role is the hardening step we did not take.
-- A final review at 3:25 PM, by a fresh agent told to attack main read-only (code and a live instance), found no critical, high or medium issue. Its lows were the two lines above, the per-email login limit, and two more: a leading space before a spreadsheet formula in the CSV export, and three rare IPv6 ranges missing from the webhook block list. The state of those two is in `docs/LIVE.md` (F7).
+- A final review at 3:25 PM, by a fresh agent told to attack main read-only (code and a live instance), found no critical, high or medium issue. Its lows were the two lines above, the per-email login limit, and two more that were fixed at 3:43 PM with tests that failed first (PR 49): whitespace before a spreadsheet formula in the CSV export, and three rare IPv6 ranges missing from the webhook block list.
 
 ## What was tested from outside
 
