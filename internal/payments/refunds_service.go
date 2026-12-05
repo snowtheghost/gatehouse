@@ -220,9 +220,10 @@ func (s *Refunds) RefundAllTickets(ctx context.Context, tx db.Q, orgID, orderID 
 
 // refundTickets refunds tickets (checked, not void, LOCKED, of orderID whose row is locked)
 // inside tx, paying back each one RefundFor(t, returnFee): the refund row, the tickets void
-// with their refunded_cents, their units released through Release (waitlist first) under
-// the ticket type locks, ONE refund ledger entry for the sum (a new row; nothing is ever
-// updated, T3), the order's new status, order.refunded.
+// with their refunded_cents, their seats freed and their units released through Release
+// (waitlist first, which may give a freed seat to the next in line) under the ticket type
+// locks, ONE refund ledger entry for the sum (a new row; nothing is ever updated, T3), the
+// order's new status, order.refunded.
 func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID string, tickets []RefundTicket, returnFee bool) (RefundView, error) {
 	o, err := s.orders.OrderInOrg(ctx, tx, orgID, orderID)
 	if err != nil {
@@ -253,7 +254,11 @@ func (s *Refunds) refundTickets(ctx context.Context, tx db.Q, orgID, orderID str
 	if voided != len(tickets) || len(locked) != len(units) { // never: the rows are locked and were checked
 		return RefundView{}, fmt.Errorf("refund %s: %d of %d tickets voided, %d of %d ticket types locked", r.ID, voided, len(tickets), len(locked), len(units))
 	}
+	seats := SeatsByTicketType(tickets)
 	for _, tt := range locked {
+		if err := s.events.FreeSoldSeats(ctx, tx, tt.ID, o.ID, seats[tt.ID]); err != nil {
+			return RefundView{}, err
+		}
 		if _, err := s.waitlist.Release(ctx, tx, tt, units[tt.ID], events.FromSold); err != nil {
 			return RefundView{}, err
 		}

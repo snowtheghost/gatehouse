@@ -29,6 +29,7 @@ type RefundTicket struct {
 	PricePaidCents int64
 	FeeCents       int64
 	TaxCents       int64
+	Seat           *string // the seat label; nil for an unseated ticket type (Addendum B)
 }
 
 // Whether a refund pays back the fee (Addendum B "Refunds"). Every caller names one.
@@ -102,6 +103,18 @@ func UnitsByTicketType(tickets []RefundTicket) map[string]int {
 	out := map[string]int{}
 	for _, t := range tickets {
 		out[t.TicketTypeID]++
+	}
+	return out
+}
+
+// SeatsByTicketType is the seats of tickets, by ticket type: the seats a refund frees.
+// Tickets of unseated types have none.
+func SeatsByTicketType(tickets []RefundTicket) map[string][]string {
+	out := map[string][]string{}
+	for _, t := range tickets {
+		if t.Seat != nil {
+			out[t.TicketTypeID] = append(out[t.TicketTypeID], *t.Seat)
+		}
 	}
 	return out
 }

@@ -48,7 +48,7 @@ func (PG) InsertComps(ctx context.Context, q db.Q, orgID, eventID string, comps 
 }
 
 func (PG) Attendees(ctx context.Context, q db.Q, orgID, eventID string) ([]Attendee, error) {
-	rows, err := q.Query(ctx, `SELECT t.id, t.holder_email, t.holder_name, tt.name, t.status, t.checked_in_at
+	rows, err := q.Query(ctx, `SELECT t.id, t.holder_email, t.holder_name, tt.name, t.seat, t.status, t.checked_in_at
 		FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id
 		WHERE t.org_id = $1 AND t.event_id = $2 ORDER BY t.seq`, orgID, eventID)
 	if err != nil {
@@ -56,7 +56,7 @@ func (PG) Attendees(ctx context.Context, q db.Q, orgID, eventID string) ([]Atten
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Attendee, error) {
 		var a Attendee
-		err := r.Scan(&a.TicketID, &a.Email, &a.Name, &a.TicketType, &a.Status, &a.CheckedInAt)
+		err := r.Scan(&a.TicketID, &a.Email, &a.Name, &a.TicketType, &a.Seat, &a.Status, &a.CheckedInAt)
 		return a, err
 	})
 }

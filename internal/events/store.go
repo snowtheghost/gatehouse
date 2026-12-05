@@ -35,4 +35,21 @@ type Store interface {
 	TicketTypesOf(ctx context.Context, q db.Q, eventIDs []string) ([]TicketType, error)
 	InsertTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) // errNoRows
 	UpdateTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error)
+
+	// Seats (Addendum B). ttID always comes from a scoped loader or LockTicketTypes, and every
+	// method that changes a seat runs while that ticket type's row is locked. keys are SeatKey
+	// labels; labels come back as created, in seat map order.
+	InsertSeats(ctx context.Context, q db.Q, ttID string, labels []string) error
+	Seats(ctx context.Context, q db.Q, ttID string, after int64, limit int) ([]Seat, error)
+	CountSeats(ctx context.Context, q db.Q, ttID string, keys []string) (int, error)
+	// TakeSeats moves the named seats that are available to status for orderID.
+	TakeSeats(ctx context.Context, q db.Q, ttID, orderID string, keys []string, status string) ([]string, error)
+	// TakeFirstSeat moves the first available seat to status for orderID; "" when none is.
+	TakeFirstSeat(ctx context.Context, q db.Q, ttID, orderID, status string) (string, error)
+	// SellSeats moves orderID's held seats of ttID to sold.
+	SellSeats(ctx context.Context, q db.Q, ttID, orderID string) ([]string, error)
+	// FreeOrderSeats makes orderID's held seats available and returns how many it freed.
+	FreeOrderSeats(ctx context.Context, q db.Q, orderID string) (int, error)
+	// FreeSoldSeats makes the named seats of ttID sold to orderID available and returns how many.
+	FreeSoldSeats(ctx context.Context, q db.Q, ttID, orderID string, keys []string) (int, error)
 }

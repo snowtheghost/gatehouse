@@ -20,6 +20,7 @@ func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	mux.Handle("PATCH /api/orgs/{orgId}/events/{eventId}/ticket-types/{ttId}", httpx.Org(p, staff, h.loadTicketType, h.patchTicketType))
 	mux.Handle("GET /api/events", p.Public(h.publicList))
 	mux.Handle("GET /api/events/{eventId}", p.Public(h.publicDetail))
+	mux.Handle("GET /api/events/{eventId}/ticket-types/{ttId}/seats", p.Public(h.seatMap))
 }
 
 type handlers struct{ svc *Service }
@@ -154,4 +155,23 @@ func (h handlers) publicDetail(c *httpx.Ctx) error {
 	return c.JSON(http.StatusOK, d)
 }
 
+// seatMap is the public seat map (Addendum B): 404 unless the event is published and the
+// ticket type is its own, then 400 for the page parameters.
+func (h handlers) seatMap(c *httpx.Ctx) error {
+	tt, err := h.svc.SeatTicketType(c.Context(), c.PathValue("eventId"), c.PathValue("ttId"))
+	if err != nil {
+		return err
+	}
+	req, err := c.PageParams()
+	if err != nil {
+		return err
+	}
+	seats, err := h.svc.Seats(c.Context(), tt, req.After, req.Fetch())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, httpx.NewPage(c, req, seats, seatSeq))
+}
+
 func itemSeq(i ListItem) int64 { return i.Seq }
+func seatSeq(s Seat) int64     { return s.Seq }

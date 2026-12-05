@@ -18,8 +18,9 @@ type Store interface {
 	TicketInOrder(ctx context.Context, q db.Q, orderID, ticketID string) (Ticket, error) // errNoRows
 	InsertOrder(ctx context.Context, q db.Q, o Order, paidAt *time.Time) (Order, error)
 	InsertItem(ctx context.Context, q db.Q, orderID string, it Item) error
-	// IssueTickets issues n tickets for one order line, held by the buyer (email and name).
-	IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids []string) ([]Ticket, error)
+	// IssueTickets issues n tickets for one order line, held by the buyer (email and name),
+	// with seats[i] as ticket i's seat (seats is nil for an unseated type: seat null).
+	IssueTickets(ctx context.Context, q db.Q, o Order, it Item, codes, ids, seats []string) ([]Ticket, error)
 
 	// CommitAsync lets tx's commit return before its WAL reaches disk (SET LOCAL: this
 	// transaction only). Create calls it only for a pending hold (MayCommitAsync).

@@ -45,6 +45,7 @@ const (
 	// Addendum B, transfers (they reuse ticket_void and ticket_checked_in above)
 	TransferClosed       = "transfer_closed"
 	TransferLimitReached = "transfer_limit_reached"
+	SeatUnavailable      = "seat_unavailable" // Addendum B, seats
 	// 413
 	PayloadTooLarge = "payload_too_large"
 	// 429
