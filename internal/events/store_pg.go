@@ -16,12 +16,12 @@ type PG struct{}
 // in every query goes through a $n parameter.
 const eventCols = `e.seq, e.id, e.org_id, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local,
 	e.starts_at, e.ends_at, e.status,
-	CASE WHEN e.cover_mime IS NULL THEN NULL ELSE '/api/events/' || e.id || '/cover' END, e.created_at`
+	CASE WHEN e.cover_mime IS NULL THEN NULL ELSE '/api/events/' || e.id || '/cover' END, e.team_id, e.created_at`
 
 func scanEvent(row pgx.Row) (Event, error) {
 	var e Event
 	err := row.Scan(&e.Seq, &e.ID, &e.OrgID, &e.Title, &e.Description, &e.Timezone, &e.StartsAtLocal, &e.EndsAtLocal,
-		&e.StartsAt, &e.EndsAt, &e.Status, &e.CoverURL, &e.CreatedAt)
+		&e.StartsAt, &e.EndsAt, &e.Status, &e.CoverURL, &e.TeamID, &e.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, errNoRows
 	}

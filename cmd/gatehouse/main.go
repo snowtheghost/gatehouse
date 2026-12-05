@@ -30,6 +30,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
 	"github.com/snowtheghost/gatehouse/internal/platform/health"
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 	"github.com/snowtheghost/gatehouse/internal/waitlist"
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
@@ -72,6 +73,7 @@ func run() error {
 	// Services.
 	identitySvc := identity.NewService(pool, identity.PG{})
 	orgsSvc := orgs.NewService(pool, orgs.PG{}, identitySvc)
+	teamsSvc := teams.NewService(pool, teams.PG{})
 	eventsSvc := events.NewService(pool, events.PG{})
 	ordersSvc := orders.NewService(pool, orders.PG{}, cfg.OrderHold)
 	webhooksSvc := webhooks.NewService(pool, webhooks.PG{}).WithDelivery(cfg.WebhookAllowHosts, cfg.WebhookRetryBase)
@@ -90,6 +92,7 @@ func run() error {
 	health.Register(mux, p, pool)
 	identity.Register(mux, p, identitySvc, pool)
 	orgs.Register(mux, p, orgsSvc)
+	teams.Register(mux, p, teamsSvc)
 	events.Register(mux, p, eventsSvc)
 	events.RegisterCancel(mux, p, cancelSvc)
 	orders.Register(mux, p, ordersSvc)
