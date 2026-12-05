@@ -358,6 +358,10 @@ class Replays(Case):
         self.ok(call("PATCH", promos(w, "/" + p["id"]), w["otok"], {"active": False}))
         r = send()
         self.assertEqual((r.status, r.json["order"]["id"], r.json["order"]["discount_cents"]), (201, oid, 300), r)
+        # the same key and body sent to another event's route is not a replay of this order
+        w2 = shop()
+        other = call("POST", "/api/events/%s/orders" % w2["event"]["id"], a, body, {"Idempotency-Key": key})
+        self.assertNotEqual(other.status, 201, other)
         # max_per_order drops below the order
         self.ok(call("PATCH", "/api/orgs/%s/events/%s/ticket-types/%s" % (w["org"]["id"], w["event"]["id"], w["tt"]["id"]), w["otok"], {"max_per_order": 1}))
         r = send()
@@ -367,9 +371,9 @@ class Replays(Case):
         r = send()
         self.assertEqual((r.status, r.json["order"]["id"]), (201, oid), r)
         self.assertEqual(len(items_of(call("GET", "/api/me/orders", a))), 1)
-        # a new request with a new key meets today's rules
+        # a new request with a new key meets today's rules: "A draft, cancelled or unknown event returns 404"
         fresh = call("POST", "/api/events/%s/orders" % w["event"]["id"], a, body, {"Idempotency-Key": str(uuid.uuid4())})
-        self.assertIn(fresh.status, (400, 409), fresh)
+        self.err(fresh, 404, "not_found")
 
 
 class Rush(Case):
