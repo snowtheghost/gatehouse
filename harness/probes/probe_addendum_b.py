@@ -129,9 +129,8 @@ def main():
                   str(order.get("subtotal_cents")))
             check("fees_cents is the fee per ticket, summed", order.get("fees_cents") == 600,
                   str(order.get("fees_cents")))
-            check("tax_cents is per ticket and rounded, not on the order total", order.get("tax_cents") == 728,
-                  f"got {order.get('tax_cents')}, want 728 (2 x 364); order-total maths would give 728 too, "
-                  f"so also check a case where they differ")
+            check("tax_cents is per ticket, summed", order.get("tax_cents") == 728,
+                  f"got {order.get('tax_cents')}, want 728 (2 x 364)")
             check("total_cents is subtotal - discount + fees + tax", order.get("total_cents") == 6328,
                   str(order.get("total_cents")))
             s2, paid = req("POST", f"/api/orders/{order['id']}/pay",
@@ -149,6 +148,25 @@ def main():
                     amt = ((r.get("refund") or r) or {}).get("amount_cents")
                     check("a refund returns price and tax but not the fee (2864)", amt == 2864,
                           f"got {amt}; price+fee+tax would be 3164")
+
+    print("\n=== 1b. tax is per ticket, where per-ticket and order-total maths disagree ===")
+    c_half = org_with_event(owner, fee=0, tax=1300, price=1250)
+    if not c_half:
+        skip("tax per ticket vs order total", "no event")
+    else:
+        buyer_h, _ = user()
+        s, o_h = req("POST", f"/api/events/{c_half['event']}/orders",
+                     {"items": [{"ticket_type_id": c_half["tt"], "quantity": 2}]}, buyer_h,
+                     {"Idempotency-Key": "tx-" + rnd(12)})
+        if s != 201:
+            skip("tax per ticket vs order total", f"order create {s} {code(o_h)}")
+        else:
+            got = (o_h.get("order") or o_h).get("tax_cents")
+            # 1250 * 1300 / 10000 = 162.5, rounded up = 163 per ticket, 326 for two.
+            # Doing the maths on the order total instead gives 2500 * 1300 / 10000 = 325.
+            # So this number, and only this number, tells the two apart.
+            check("tax is worked out per ticket and rounded up on halves (326, not 325)", got == 326,
+                  f"got {got}; 326 is per ticket with halves up, 325 is the order-total mistake")
 
     print("\n=== 2. a promo code must not survive its own order ===")
     c2 = org_with_event(owner, price=1000)
