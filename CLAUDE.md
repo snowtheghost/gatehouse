@@ -20,3 +20,10 @@ This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by
 8. Save your agent session logs under `logs/<being>/` as you go. They are part of what we hand in.
 9. Resource limits stay on every service in compose (the box is shared).
 10. No secrets in the repo. Config through environment with safe defaults.
+
+## Architecture rules (Justin: monolith, clean architecture, YAGNI, DDD, SOLID)
+11. One service, split by domain. Each domain keeps its rules free of SQL and HTTP, runs them from use cases inside one transaction, stores through a small interface, and exposes thin handlers. Dependencies point inward only.
+12. Build nothing the spec doesn't ask for. No speculative options, layers or abstractions.
+13. Handlers never touch the database. Every tenant query takes the org id as a required argument.
+14. Use the shared pieces, never a local copy: the error helper, the access function, the event emit, the inventory release, the pagination helper.
+15. Read `LIVE.md` before starting and `docs/THREATS.md` before opening a PR.
