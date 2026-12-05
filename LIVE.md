@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 2:51 PM**
+**Last updated: 2:59 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -128,7 +128,8 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 | F1 | A transferred ticket shows the new holder's name when they have an account (D36) | Junior | #42 | **merged 2:31**. Built on main first; Wren's transfer tests, with the name check added, pass on it |
 | F2 | Promo: a user's own redemption outranks the cap (D24 as changed) | Junior | #43 | **merged 2:41**. Built on main first: 231 pass, and the only 2 red are Wren's new tests for D37, which wait on F3 |
 | F3 | A seated order's items carry their seats (D37) | Junior | #44 | **merged 2:51**. Built on main both ways first: 233 pass on defaults and 117 of 119 on the fast build; the only 2 red are Wren's tests for F4. Audits clean. The labels are stored on the item, so an order still names its seats after it expires or is refunded |
-| F4 | From the line-by-line audit (Fable, 2:40): seats are checked before the promo claim (D24), and a replay returns the stored response whatever has changed since (D43) | Junior | | building |
+| F4 | From the line-by-line audit (Fable, 2:40): seats are checked before the promo claim (D24), and a replay returns the stored response whatever has changed since (D43) | Junior | #45 | **merged 2:58**. Built on main both ways first: 235 pass, 0 fail on defaults; 119 of 119 on the fast build; five audits and the cancel race clean; Airy's probe with the replay check passes (#46). Read: the key lookup is bound to the user and the event |
+| F5 | From the same audit (2:52): after the test suite and then the load data, the ledger summary took 1.5 to 3.6 seconds, because Postgres switched its prepared statement to a generic plan. Fix: plan with the real values | Junior | | building, with a failing-first test and a 50 client load run |
 | J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
 
 Lock rules for B (Junior): seats change only under the ticket type lock orders already take; the promo row locks last, after ticket types, on create, expiry and cancel alike; a transfer locks only its ticket row, the row check-in and refund already lock.
