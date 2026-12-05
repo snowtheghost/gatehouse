@@ -127,12 +127,19 @@ func (s *Refunds) LedgerScope(ctx context.Context, orgID, userID string, role ht
 //     exactly when it ran. The event comes before the order, as in event cancel (event,
 //     then its orders) and order creation (event, then ticket types);
 //  2. lock the order row: refunds of one order run one at a time;
-//  3. claim the key: a replay returns the stored response, another request is 409;
-//  4. 409 invalid_order_state unless the order is paid or partially_refunded;
-//  5. lock the named tickets of this order (ascending id), then 400 unless every one is
-//     this order's, 409 already_refunded for a void one, 409 ticket_checked_in for a
-//     checked-in one: every ticket is checked before anything changes;
-//  6. refundTickets, keeping the fees (FeesKept: each ticket gets price_paid + tax back):
+//  3. if the order is paid or partially_refunded, lock the named tickets of this order
+//     (ascending id; after the order, so the locks stay event, order, tickets), then 400
+//     unless at least one is named and every one is this order's. Before the key, so an
+//     invalid list is 400 under a used key as under a fresh one ("401, 404, 403, 400, then
+//     409"). It never refuses a replay: a stored refund named tickets of this order, and a
+//     ticket never changes order. For any other order the tickets wait for step 5 (D9);
+//  4. claim the key: a replay returns the stored response, another request is 409;
+//  5. 409 invalid_order_state unless the order is paid or partially_refunded, whatever the
+//     tickets (D9). After the key, so a replay of the refund that emptied the order still
+//     returns its 201 (D43);
+//  6. 409 already_refunded for a void ticket, 409 ticket_checked_in for a checked-in one:
+//     every ticket is checked before anything changes;
+//  7. refundTickets, keeping the fees (FeesKept: each ticket gets price_paid + tax back):
 //     void, release, ledger entry, order status, order.refunded.
 func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Order, key string, ticketIDs []string) (status int, body []byte, err error) {
 	orderID := o.ID
@@ -160,6 +167,16 @@ func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Ord
 		if !found {
 			return apperr.NotFoundf("order")
 		}
+		refundable := CheckRefundable(st)
+		var tickets []RefundTicket
+		if refundable == nil {
+			if tickets, err = s.store.LockTickets(ctx, tx, orgID, orderID, requested); err != nil {
+				return err
+			}
+			if err := CheckTicketsOfOrder(requested, tickets); err != nil {
+				return err
+			}
+		}
 		replay, err := idem.Begin(ctx, tx, userID, refundIdemScope, key, hash)
 		if err != nil {
 			return err
@@ -168,14 +185,10 @@ func (s *Refunds) Refund(ctx context.Context, userID, orgID string, o orders.Ord
 			status, body = replay.Status, replay.Body
 			return nil
 		}
-		if err := CheckRefundable(st); err != nil {
-			return err
+		if refundable != nil {
+			return refundable
 		}
-		tickets, err := s.store.LockTickets(ctx, tx, orgID, orderID, requested)
-		if err != nil {
-			return err
-		}
-		if err := CheckTickets(requested, tickets); err != nil {
+		if err := CheckTicketStates(tickets); err != nil {
 			return err
 		}
 		v, err := s.refundTickets(ctx, tx, orgID, orderID, tickets, FeesKept)
