@@ -12,7 +12,7 @@ Every check SKIPS when its route does not exist yet, and says why. A skip is not
 """
 import json, random, string, sys, urllib.error, urllib.parse, urllib.request
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://192.168.3.128:18080"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
 FAILS, SKIPS = [], []
 
 
