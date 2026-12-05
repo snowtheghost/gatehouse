@@ -400,6 +400,7 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 	for {
 		found := false
 		err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+			found = false // InTx may run fn again: a claim from a failed run does not count
 			o, err := s.store.ClaimExpired(ctx, tx)
 			if errors.Is(err, errNoRows) {
 				return nil

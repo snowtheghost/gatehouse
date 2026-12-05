@@ -134,7 +134,7 @@ func (s *Service) Emit(ctx context.Context, tx db.Q, orgID, eventType string, da
 // It reports whether there was a row.
 func (s *Service) DeliverNext(ctx context.Context) (bool, error) {
 	found := false
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err := db.InTxOnce(ctx, s.pool, func(tx pgx.Tx) error { // once: fn sends HTTP, so a retry could deliver twice
 		job, err := s.store.ClaimDue(ctx, tx)
 		if errors.Is(err, errNoRows) {
 			return nil

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -34,10 +36,40 @@ func Open(ctx context.Context, url string, maxConns int32) (*pgxpool.Pool, error
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
-// InTx runs fn inside one READ COMMITTED transaction: commit if fn returns nil,
+// maxAttempts bounds InTx: the first run of fn and at most two retries.
+const maxAttempts = 3
+
+// InTx is InTxOnce, run again from the start when Postgres aborts the transaction with a
+// deadlock (40P01) or a serialization failure (40001): at most maxAttempts runs in all,
+// a pause of 1-10 ms between them, none once ctx is done. Every other error returns at once.
+// A retry starts clean only because rollback undoes all fn did, so fn must not reach
+// outside the database (no HTTP, no channel sends, no in-memory state), and every outer
+// variable fn sets must be set afresh on each run. A fn that does reach out uses InTxOnce.
+func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) error {
+	for attempt := 1; ; attempt++ {
+		err := InTxOnce(ctx, pool, fn)
+		if attempt == maxAttempts || !retryable(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Millisecond + rand.N(9*time.Millisecond)): // jitter only, not a secret: math/rand is fine
+		}
+	}
+}
+
+// retryable reports whether err is a Postgres deadlock or serialization failure: the
+// server has already aborted the transaction, so running it again from the start is safe.
+func retryable(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "40001")
+}
+
+// InTxOnce runs fn inside one READ COMMITTED transaction: commit if fn returns nil,
 // roll back otherwise (and on panic). Correctness comes from row locks taken inside fn
 // (SELECT ... FOR UPDATE, conditional UPDATEs), never from the isolation level.
-func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) (err error) {
+func InTxOnce(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) (err error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
