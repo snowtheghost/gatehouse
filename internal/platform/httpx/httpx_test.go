@@ -165,6 +165,23 @@ func TestStatusForEveryCode(t *testing.T) {
 	}
 }
 
+// Addendum A, "New error codes": 400 team_too_deep, team_cycle; 409 team_not_empty,
+// already_member. They live in the same one table as the base codes, so WriteError answers
+// each with its status and code, never 500 internal_error.
+func TestAddendumATeamCodes(t *testing.T) {
+	for code, want := range map[string]int{"team_too_deep": 400, "team_cycle": 400, "team_not_empty": 409, "already_member": 409} {
+		if got := StatusFor(code); got != want {
+			t.Errorf("StatusFor(%s) = %d, want %d", code, got, want)
+		}
+		rec := httptest.NewRecorder()
+		WriteError(rec, httptest.NewRequest("POST", "/x", nil), apperr.New(code, "m"))
+		var body errorBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != want || body.Error.Code != code {
+			t.Errorf("WriteError(%s): %d %s", code, rec.Code, rec.Body.Bytes())
+		}
+	}
+}
+
 func listRoute(p *Pipeline, rows []int64) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /list", p.Public(func(c *Ctx) error {

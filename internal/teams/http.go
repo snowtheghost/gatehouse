@@ -2,10 +2,8 @@ package teams
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
-	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 )
 
@@ -16,32 +14,13 @@ type handlers struct{ svc *Service }
 // and calls the service, which applies the team rules (404 for body ids, 403, 400, 409).
 func Register(mux *http.ServeMux, p *httpx.Pipeline, svc *Service) {
 	h := handlers{svc: svc}
-	mux.Handle("POST /api/orgs/{orgId}/teams", httpx.Org(p, httpx.OwnerOrStaff, httpx.NoLoad, withTeamCodes(h.create)))
+	mux.Handle("POST /api/orgs/{orgId}/teams", httpx.Org(p, httpx.OwnerOrStaff, httpx.NoLoad, h.create))
 	mux.Handle("GET /api/orgs/{orgId}/teams", httpx.Org(p, httpx.OwnerOrStaff, httpx.NoLoad, h.list))
-	mux.Handle("PATCH /api/orgs/{orgId}/teams/{teamId}", httpx.Org(p, httpx.OwnerOnly, h.loadTeam, withTeamCodes(h.update)))
-	mux.Handle("DELETE /api/orgs/{orgId}/teams/{teamId}", httpx.Org(p, httpx.OwnerOnly, h.loadTeam, withTeamCodes(h.delete)))
+	mux.Handle("PATCH /api/orgs/{orgId}/teams/{teamId}", httpx.Org(p, httpx.OwnerOnly, h.loadTeam, h.update))
+	mux.Handle("DELETE /api/orgs/{orgId}/teams/{teamId}", httpx.Org(p, httpx.OwnerOnly, h.loadTeam, h.delete))
 	mux.Handle("GET /api/orgs/{orgId}/teams/{teamId}/members", httpx.Org(p, httpx.OwnerOrStaff, h.loadTeam, h.members))
 	mux.Handle("POST /api/orgs/{orgId}/teams/{teamId}/members", httpx.Org(p, httpx.OwnerOrStaff, h.loadTeam, h.addMember))
 	mux.Handle("DELETE /api/orgs/{orgId}/teams/{teamId}/members/{userId}", httpx.Org(p, httpx.OwnerOrStaff, h.loadTeam, h.removeMember))
-}
-
-// teamStatus is the HTTP status of the error codes Addendum A adds. httpx.WriteError knows
-// only the base spec's codes (it would answer an unknown one with 500), so the routes that
-// can return these write them through the shared httpx.WriteErrorCode: same error body.
-var teamStatus = map[string]int{CodeTooDeep: http.StatusBadRequest, CodeCycle: http.StatusBadRequest, CodeNotEmpty: http.StatusConflict}
-
-func withTeamCodes[T any](h func(*httpx.Ctx, T) error) func(*httpx.Ctx, T) error {
-	return func(c *httpx.Ctx, v T) error {
-		err := h(c, v)
-		var ae *apperr.Error
-		if errors.As(err, &ae) {
-			if status, ok := teamStatus[ae.Code]; ok {
-				httpx.WriteErrorCode(c.W, status, ae.Code, ae.Message)
-				return nil
-			}
-		}
-		return err
-	}
 }
 
 // loadTeam is the 404 step for {teamId}: a team of this org, else 404.

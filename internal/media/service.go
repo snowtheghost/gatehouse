@@ -10,6 +10,7 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/events"
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
+	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
 )
 
@@ -23,9 +24,10 @@ func NewService(pool *pgxpool.Pool, store Store, ev *events.Service) *Service {
 	return &Service{pool: pool, store: store, events: ev}
 }
 
-// EventInOrg is the scoped loader for the upload route: the event if it belongs to orgID, else 404.
-func (s *Service) EventInOrg(ctx context.Context, orgID, eventID string) (events.Event, error) {
-	return s.events.EventInOrg(ctx, s.pool, orgID, eventID)
+// Event is the load step for the upload route: events.EventForCaller, 404 unless the event
+// is orgID's and the caller covers it (Addendum A rule 8).
+func (s *Service) Event(ctx context.Context, orgID, userID string, role httpx.Role, eventID string) (events.Event, error) {
+	return s.events.EventForCaller(ctx, orgID, userID, role, eventID)
 }
 
 // SetCover checks the file (413, then 400 by content), then, under the event's row lock,

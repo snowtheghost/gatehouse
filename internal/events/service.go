@@ -10,15 +10,52 @@ import (
 
 	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
+	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 	"github.com/snowtheghost/gatehouse/internal/platform/ids"
+	"github.com/snowtheghost/gatehouse/internal/teams"
 )
 
 type Service struct {
 	pool  *pgxpool.Pool
 	store Store
+	teams *teams.Service
 }
 
 func NewService(pool *pgxpool.Pool, store Store) *Service { return &Service{pool: pool, store: store} }
+
+// WithTeams gives the service the team tree (Addendum A): the one shared teams.Scope behind
+// EventForCaller, the filtered event list, and team_id on create and PATCH. main wires it.
+func (s *Service) WithTeams(t *teams.Service) *Service {
+	s.teams = t
+	return s
+}
+
+// EventForCaller is THE loader for {eventId} on every org route that takes an event or
+// something inside it: event detail, PATCH, publish, cancel, ticket types, cover upload,
+// check-in, the attendee list, CSV import and export. It answers the event if it is
+// orgID's and the caller covers it, else the same 404 as an unknown id (Addendum A rule 8:
+// "Events a staff member can't see are 404 for them, not 403"). It runs in the pipeline's
+// load step, so this 404 comes before any 403 or 400. Public routes never use it (rule 9).
+func (s *Service) EventForCaller(ctx context.Context, orgID, userID string, role httpx.Role, eventID string) (Event, error) {
+	sc, err := s.teams.ScopeFor(ctx, s.pool, orgID, userID, role)
+	if err != nil {
+		return Event{}, err
+	}
+	return s.EventForScope(ctx, s.pool, sc, orgID, eventID)
+}
+
+// EventForScope is EventInOrg seen through sc: an event sc does not cover is not_found,
+// exactly like a missing one.
+func (s *Service) EventForScope(ctx context.Context, q db.Q, sc teams.Scope, orgID, eventID string) (Event, error) {
+	e, err := s.EventInOrg(ctx, q, orgID, eventID)
+	if err != nil {
+		return e, err
+	}
+	if !sc.Covers(e.TeamID) {
+		return Event{}, apperr.NotFoundf("event") // hidden, not forbidden (rule 8)
+	}
+	return e, nil
+}
 
 // EventInOrg is the scoped loader for an event under /orgs/{orgId}: the event if it
 // belongs to orgID (any status), else 404. The org check is in the SQL (T2).
@@ -77,28 +114,55 @@ type ListItem struct {
 	TicketTypes []TicketType `json:"ticket_types"`
 }
 
-// Event loads an event of orgID for a route (404 otherwise).
-func (s *Service) Event(ctx context.Context, orgID, eventID string) (Event, error) {
-	return s.EventInOrg(ctx, s.pool, orgID, eventID)
-}
-
 // TicketType loads a ticket type of an already loaded event for a route (404 otherwise).
 func (s *Service) TicketType(ctx context.Context, eventID, ttID string) (TicketType, error) {
 	return s.TicketTypeInEvent(ctx, s.pool, eventID, ttID)
 }
 
-// Create adds a draft event to orgID.
-func (s *Service) Create(ctx context.Context, orgID string, f EventFields) (Event, error) {
+// Create adds a draft event to orgID for the caller, in the order the spec gives: 404 for a
+// team_id that is not a team of orgID, 403 for a team the caller would not cover (D13),
+// then 400 for the other fields.
+func (s *Service) Create(ctx context.Context, orgID, userID string, role httpx.Role, f EventFields) (Event, error) {
+	if err := s.checkTeam(ctx, orgID, f.TeamID.Value); err != nil {
+		return Event{}, err
+	}
+	sc, err := s.teams.ScopeFor(ctx, s.pool, orgID, userID, role)
+	if err != nil {
+		return Event{}, err
+	}
+	if err := CheckCreateTeam(sc, f.TeamID.Value); err != nil {
+		return Event{}, err
+	}
 	e, err := NewEvent(ids.New(ids.Event), orgID, f)
 	if err != nil {
 		return e, err
 	}
-	return s.store.InsertEvent(ctx, s.pool, e)
+	e, err = s.store.InsertEvent(ctx, s.pool, e)
+	if errors.Is(err, errNoTeam) { // the team was deleted after checkTeam: it is gone, so 404
+		return Event{}, apperr.NotFoundf("team")
+	}
+	return e, err
 }
 
-// OrgEvents lists orgID's events in every status, fetching up to fetch rows after seq after.
-func (s *Service) OrgEvents(ctx context.Context, orgID string, after int64, fetch int) ([]ListItem, error) {
-	evs, err := s.store.OrgEvents(ctx, s.pool, orgID, after, fetch)
+// checkTeam is the 404 for a team_id from a body: nil (no team) passes; anything else must
+// be a team of orgID (teams.Service.Team, the scoped team loader). The events team foreign
+// key, (team_id, org_id), enforces the same in the database on every write.
+func (s *Service) checkTeam(ctx context.Context, orgID string, teamID *string) error {
+	if teamID == nil {
+		return nil
+	}
+	_, err := s.teams.Team(ctx, orgID, *teamID)
+	return err
+}
+
+// OrgEvents lists the orgID events the caller covers, in every status, fetching up to fetch
+// rows after seq after. The scope filter is in the SQL (rule 8), so paging stays exact.
+func (s *Service) OrgEvents(ctx context.Context, orgID, userID string, role httpx.Role, after int64, fetch int) ([]ListItem, error) {
+	sc, err := s.teams.ScopeFor(ctx, s.pool, orgID, userID, role)
+	if err != nil {
+		return nil, err
+	}
+	evs, err := s.store.OrgEvents(ctx, s.pool, orgID, sc.All(), sc.CoveredIDs(), after, fetch)
 	if err != nil {
 		return nil, err
 	}
@@ -172,14 +236,34 @@ func (s *Service) lockEvent(ctx context.Context, tx db.Q, orgID, eventID string)
 	return e, err
 }
 
-// Patch changes the sent fields of an event: 400 if they are invalid, then 409 if the
-// event is cancelled.
-func (s *Service) Patch(ctx context.Context, orgID, eventID string, f EventFields) (Event, error) {
+// Patch changes the sent fields of an event for the caller, in the spec's order: 404 for a
+// team_id that is not a team of orgID, 403 for a team change the caller may not make
+// (CheckMove), 400 if the fields are invalid, then 409 if the event is cancelled. The team
+// rule is checked against the locked row, with the scope read in the same transaction.
+func (s *Service) Patch(ctx context.Context, orgID, userID string, role httpx.Role, eventID string, f EventFields) (Event, error) {
+	if f.TeamID.Set {
+		if err := s.checkTeam(ctx, orgID, f.TeamID.Value); err != nil {
+			return Event{}, err
+		}
+	}
 	var out Event
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		out = Event{} // InTx may run this again (deadlock retry)
+		sc, err := s.teams.ScopeFor(ctx, tx, orgID, userID, role)
+		if err != nil {
+			return err
+		}
 		e, err := s.lockEvent(ctx, tx, orgID, eventID)
 		if err != nil {
 			return err
+		}
+		if !sc.Covers(e.TeamID) { // moved out of the caller's sight since the route loaded it
+			return apperr.NotFoundf("event")
+		}
+		if to, changed := e.TeamChange(f); changed {
+			if err := CheckMove(sc, e.TeamID, to); err != nil {
+				return err
+			}
 		}
 		next, err := e.Apply(f)
 		if err != nil {
@@ -189,6 +273,9 @@ func (s *Service) Patch(ctx context.Context, orgID, eventID string, f EventField
 			return err
 		}
 		out, err = s.store.UpdateEvent(ctx, tx, orgID, next)
+		if errors.Is(err, errNoTeam) { // the team was deleted after checkTeam: it is gone, so 404
+			return apperr.NotFoundf("team")
+		}
 		return err
 	})
 	return out, err

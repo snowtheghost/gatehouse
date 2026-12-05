@@ -74,7 +74,7 @@ func run() error {
 	identitySvc := identity.NewService(pool, identity.PG{})
 	orgsSvc := orgs.NewService(pool, orgs.PG{}, identitySvc)
 	teamsSvc := teams.NewService(pool, teams.PG{})
-	eventsSvc := events.NewService(pool, events.PG{})
+	eventsSvc := events.NewService(pool, events.PG{}).WithTeams(teamsSvc) // org routes see events through the team scope
 	ordersSvc := orders.NewService(pool, orders.PG{}, cfg.OrderHold)
 	webhooksSvc := webhooks.NewService(pool, webhooks.PG{}).WithDelivery(cfg.WebhookAllowHosts, cfg.WebhookRetryBase)
 	waitlistSvc := waitlist.NewService(pool, waitlist.PG{}, eventsSvc, ordersSvc, webhooksSvc)

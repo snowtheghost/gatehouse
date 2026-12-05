@@ -39,8 +39,10 @@ func (o *Opt[T]) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// loadEvent is the load step for {eventId}: 404 unless the event is this org's and the
+// caller covers it (EventForCaller, Addendum A rule 8).
 func (h handlers) loadEvent(c *httpx.Ctx) (Event, error) {
-	return h.svc.Event(c.Context(), c.OrgID, c.PathValue("eventId"))
+	return h.svc.EventForCaller(c.Context(), c.OrgID, c.Caller.UserID, c.Role, c.PathValue("eventId"))
 }
 
 func (h handlers) loadTicketType(c *httpx.Ctx) (TicketType, error) {
@@ -56,7 +58,7 @@ func (h handlers) create(c *httpx.Ctx, _ struct{}) error {
 	if err := c.Decode(&f); err != nil {
 		return err
 	}
-	e, err := h.svc.Create(c.Context(), c.OrgID, f)
+	e, err := h.svc.Create(c.Context(), c.OrgID, c.Caller.UserID, c.Role, f)
 	if err != nil {
 		return err
 	}
@@ -68,7 +70,7 @@ func (h handlers) list(c *httpx.Ctx, _ struct{}) error {
 	if err != nil {
 		return err
 	}
-	items, err := h.svc.OrgEvents(c.Context(), c.OrgID, req.After, req.Fetch())
+	items, err := h.svc.OrgEvents(c.Context(), c.OrgID, c.Caller.UserID, c.Role, req.After, req.Fetch())
 	if err != nil {
 		return err
 	}
@@ -88,7 +90,7 @@ func (h handlers) patch(c *httpx.Ctx, e Event) error {
 	if err := c.Decode(&f); err != nil {
 		return err
 	}
-	e, err := h.svc.Patch(c.Context(), c.OrgID, e.ID, f)
+	e, err := h.svc.Patch(c.Context(), c.OrgID, c.Caller.UserID, c.Role, e.ID, f)
 	if err != nil {
 		return err
 	}

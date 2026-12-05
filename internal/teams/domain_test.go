@@ -125,7 +125,7 @@ func TestCreateDepth(t *testing.T) {
 	if err := CheckCreate(tr, "L4"); err != nil {
 		t.Fatalf("level 5 is allowed: %v", err)
 	}
-	if code(CheckCreate(tr, "L5")) != CodeTooDeep {
+	if code(CheckCreate(tr, "L5")) != apperr.TeamTooDeep {
 		t.Fatal("level 6 is team_too_deep")
 	}
 	if err := CheckCreate(tr, ""); err != nil {
@@ -139,10 +139,10 @@ func TestMoveDepthCountsTheMovedSubtree(t *testing.T) {
 	if err := CheckMove(tr, "A", "L3"); err != nil {
 		t.Fatalf("A at 4, B at 5: %v", err)
 	}
-	if code(CheckMove(tr, "A", "L4")) != CodeTooDeep {
+	if code(CheckMove(tr, "A", "L4")) != apperr.TeamTooDeep {
 		t.Fatal("B would be at 6")
 	}
-	if code(CheckMove(tr, "B", "L5")) != CodeTooDeep {
+	if code(CheckMove(tr, "B", "L5")) != apperr.TeamTooDeep {
 		t.Fatal("a leaf under level 5")
 	}
 	if err := CheckMove(tr, "L2", ""); err != nil {
@@ -153,11 +153,11 @@ func TestMoveDepthCountsTheMovedSubtree(t *testing.T) {
 func TestMoveCycle(t *testing.T) {
 	tr := chain(3)
 	for _, parent := range []string{"L1", "L2", "L3"} {
-		if code(CheckMove(tr, "L1", parent)) != CodeCycle {
+		if code(CheckMove(tr, "L1", parent)) != apperr.TeamCycle {
 			t.Fatalf("L1 under %s is team_cycle", parent)
 		}
 	}
-	if code(CheckMove(tr, "L3", "L3")) != CodeCycle {
+	if code(CheckMove(tr, "L3", "L3")) != apperr.TeamCycle {
 		t.Fatal("a team under itself is team_cycle")
 	}
 	if err := CheckMove(tr, "L3", "L1"); err != nil {
