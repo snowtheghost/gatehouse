@@ -103,7 +103,7 @@ func TestPayIssuesTicketsAndOneLedgerEntry(t *testing.T) {
 	if n := payLedgerRows(t, oid); n != 1 {
 		t.Fatalf("ledger rows %d, want 1", n)
 	}
-	if e := evSQL(t, `SELECT type || ' ' || amount_cents || ' ' || (org_id = $2) FROM ledger WHERE order_id = $1`, oid, w.orgID); e != "payment 4500 t" {
+	if e := evSQL(t, `SELECT type || ' ' || amount_cents || ' ' || (org_id = $2) FROM ledger WHERE order_id = $1`, oid, w.orgID); e != "payment 4500 true" {
 		t.Fatalf("ledger entry %q", e)
 	}
 	if n := ordSQLInt(t, `SELECT count(*) FROM orders WHERE id = $1 AND card_last4 = '4242' AND paid_at IS NOT NULL`, oid); n != 1 {
