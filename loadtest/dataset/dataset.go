@@ -1,6 +1,6 @@
 // Package dataset is the file the seeder writes and the load runner reads: the ids and
 // tokens of one seeded org. It holds bearer tokens of throwaway load-test users, so it is
-// git-ignored (loadtest/.gitignore) and never committed.
+// written to loadtest/seed.json by default, which loadtest/.gitignore keeps out of git.
 package dataset
 
 import (

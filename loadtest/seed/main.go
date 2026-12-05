@@ -51,7 +51,7 @@ var client = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
 
 func main() {
 	base := flag.String("url", envOr("GATEHOUSE_URL", "http://localhost:8080"), "app base URL")
-	out := flag.String("out", "seed.json", "where to write the dataset for the load runner")
+	out := flag.String("out", "loadtest/seed.json", "where to write the dataset for the load runner")
 	paySQLCmd := flag.String("pay-sql", "", "shell command running psql on the app's db; pays orders with pay.sql instead of the API (until piece 5 is merged)")
 	flag.Parse()
 	api := api{base: strings.TrimRight(*base, "/")}

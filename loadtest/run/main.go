@@ -85,7 +85,7 @@ type sample struct {
 
 func main() {
 	base := flag.String("url", envOr("GATEHOUSE_URL", "http://localhost:8080"), "app base URL")
-	data := flag.String("data", "seed.json", "dataset written by the seeder")
+	data := flag.String("data", "loadtest/seed.json", "dataset written by the seeder")
 	clients := flag.Int("clients", 50, "concurrent clients")
 	dur := flag.Duration("duration", 60*time.Second, "how long to run")
 	withLedger := flag.Bool("ledger", false, "also measure GET /api/orgs/{id}/ledger (piece 6)")
