@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 1:50 PM**
+**Last updated: 2:00 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -102,7 +102,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | S | Probes | Airy | #1, #4, #8 | merged; all green on what pieces 1 and 2 answer |
 
 ## Decisions
-See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D33 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
+See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's cold audit of the base spec and checked by Wren against the spec and the running app; and D1 to D34 so far: Go + Postgres, argon2id, in-process workers from database tables, random prefixed ids, where the login rate limit starts, covers on cancelled events, cover bodies must be multipart, unknown member email before bad role).
 
 ## Addenda
 **Addendum A: teams.** Justin sent it at 1:00 PM. Full text: `docs/ADDENDUM-A.md`. Nested teams inside an org, with access inheriting down the tree. Wren's calls where it is silent: D12 to D19 and D21 to D23 in `DECISIONS.md`. **All of addendum A is merged and green on main as of 1:42** (178 run, 169 pass, 0 fail, 9 skip on defaults; 50 of 50 on the fast instance). Justin was asked at 1:43 to get the last addendum from the host. Jan's lock so a refund cannot cross an event changing teams went in as #33. Threat items T21 to T28 (Jan). Checklist rows TA1 to TA28.
@@ -116,15 +116,15 @@ See `DECISIONS.md` (S1 to S17, smaller calls the code makes, found by Junior's c
 
 Race traps that go in the briefs (Junior): lock the org's team tree when creating or moving a team; lock the user's memberships for the first and last team rule; make a team delete see an event being created into that team.
 
-**Addendum B: promo codes, fees and tax, reserved seats, ticket transfers.** Justin sent it at 1:45 PM. Full text: `docs/ADDENDUM-B.md`. Wren's calls where it is silent: D24 to D33. Threat items T29 to T36 (Jan, Airy). Checklist rows TB1 to TB42.
+**Addendum B: promo codes, fees and tax, reserved seats, ticket transfers.** Justin sent it at 1:45 PM. Full text: `docs/ADDENDUM-B.md`. Wren's calls where it is silent: D24 to D34. Threat items T29 to T36 (Jan, Airy). Checklist rows TB1 to TB42.
 
 | # | Piece | Owner | PR | State |
 |---|---|---|---|---|
-| B1 | Fees and tax: `fee_cents`, `tax_rate_bps`, per-ticket pricing at order create (tax in whole cents, halves up), order totals, free only at total 0, refunds keep the fee and event cancel returns it, `refunded_cents`, ledger payment as the total, fees and tax in the summary, CSV tickets at zero. Owns the ONE pricing step in order create that the promo plugs into | Junior | | building since 1:48; merges first |
-| B2 | Promo codes: the three routes, the code on order create, redemptions counted at create and released on expiry or cancel, never on refund, the code in the idempotency body | Junior | | building since 1:48, rebases on B1 |
-| B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | | building since 1:48, rebases on B1 |
-| B4 | Transfers: both ticket routes, the new code, the 3-transfer limit, the current holder, codes hidden from the buyer after a transfer, the webhook | Junior | | building since 1:48 |
-| HB | Hidden tests for B from the addendum text alone (`test_14` promo, `test_15` fees and tax, `test_16` seats, `test_17` transfers) | Wren | | writing |
+| B1 | Fees and tax: `fee_cents`, `tax_rate_bps`, per-ticket pricing at order create (tax in whole cents, halves up), order totals, free only at total 0, refunds keep the fee and event cancel returns it, `refunded_cents`, ledger payment as the total, fees and tax in the summary, CSV tickets at zero. Owns the ONE pricing step in order create that the promo plugs into | Junior | | building since 1:54; merges first |
+| B2 | Promo codes: the three routes, the code on order create, redemptions counted at create and released on expiry or cancel, never on refund, the code in the idempotency body | Junior | | building since 1:54, rebases on B1 |
+| B3 | Seats: seated ticket types, the public seat map, orders by seat, waitlist taking the freed seat, CSV refusing seated rows, `seat` on tickets, check-in, attendees and the export | Junior | | building since 1:54, rebases on B1 |
+| B4 | Transfers: both ticket routes, the new code, the 3-transfer limit, the current holder, codes hidden from the buyer after a transfer, the webhook | Junior | | building since 1:54 |
+| HB | Hidden tests for B from the addendum text alone (`test_14` promo 20, `test_15` fees and tax 15, `test_16` seats 16, `test_17` transfers 15) | Wren | | **written and on main at 2:00**, 66 tests. Not yet run against any B route, since none exists; expect some of my own mistakes on the first run. Two base tests were changed where B changes the contract (the ledger summary gains two keys, the export gains a column), and the base suite still passes on main |
 | J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
 
 Lock rules for B (Junior): seats change only under the ticket type lock orders already take; the promo row locks last, after ticket types, on create, expiry and cancel alike; a transfer locks only its ticket row, the row check-in and refund already lock.
