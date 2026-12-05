@@ -212,7 +212,6 @@ func TestAddMemberRules(t *testing.T) {
 	expectErr(t, do(t, "POST", members, otok, map[string]string{"email": email, "role": "owner"}), 409, "already_member")
 	expectErr(t, do(t, "POST", members, otok, map[string]string{"email": uniqEmail(), "role": "staff"}), 404, "not_found")
 	for _, body := range []any{
-		map[string]string{"email": uniqEmail(), "role": "admin"},
 		map[string]string{"email": email, "role": "Owner"},
 		map[string]string{"email": email},
 		map[string]string{"role": "staff"},
@@ -280,6 +279,39 @@ func TestPatchDeleteNonMemberIs404(t *testing.T) {
 	expectErr(t, do(t, "DELETE", members+staff2ID, otok, nil), 404, "not_found")
 	if rs := roles(t, base, otok2, oid2); rs[staff2ID] != "staff" {
 		t.Fatalf("other org changed: %v", rs)
+	}
+}
+
+// "When a request has several problems, return the first that applies in this order: 401, 404,
+// 403, 400, then 409." (D8) The user or member is resolved first, then the role, then the state.
+func TestMemberRoutes404Before400Before409(t *testing.T) {
+	base := baseURL(t)
+	ownerID, _, otok := newUser(t, base)
+	oid := createOrg(t, base, otok)["id"].(string)
+	staffID, staffEmail, _ := newUser(t, base)
+	addMember(t, base, otok, oid, staffEmail, "staff")
+	strangerID, strangerEmail, _ := newUser(t, base)
+	members := base + "/api/orgs/" + oid + "/members"
+
+	// 404 before 400: no user has the email, and the role is invalid
+	expectErr(t, do(t, "POST", members, otok, map[string]string{"email": uniqEmail(), "role": "king"}), 404, "not_found")
+	expectErr(t, do(t, "POST", members, otok, map[string]any{"email": uniqEmail(), "role": 7}), 404, "not_found")
+	expectErr(t, do(t, "POST", members, otok, map[string]any{"email": uniqEmail()}), 404, "not_found")
+	// an email that cannot name a user (missing, not a string, not shaped like one) stays 400
+	expectErr(t, do(t, "POST", members, otok, map[string]any{"role": "king"}), 400, "validation_error")
+	expectErr(t, do(t, "POST", members, otok, map[string]any{"email": 7, "role": "staff"}), 400, "validation_error")
+	expectErr(t, do(t, "POST", members, otok, map[string]any{"email": "not-an-email", "role": 7}), 400, "validation_error")
+	// 404 before 400: the user is not a member, and the role is invalid
+	expectErr(t, do(t, "PATCH", members+"/"+strangerID, otok, map[string]string{"role": "king"}), 404, "not_found")
+	// a known user and an invalid role: 400, also when they are already a member (400 before 409)
+	expectErr(t, do(t, "POST", members, otok, map[string]string{"email": strangerEmail, "role": "king"}), 400, "validation_error")
+	expectErr(t, do(t, "POST", members, otok, map[string]any{"email": strangerEmail, "role": 7}), 400, "validation_error")
+	expectErr(t, do(t, "POST", members, otok, map[string]string{"email": staffEmail, "role": "king"}), 400, "validation_error")
+	// an existing member and an invalid role: 400, also for the last owner (400 before 409)
+	expectErr(t, do(t, "PATCH", members+"/"+staffID, otok, map[string]string{"role": "king"}), 400, "validation_error")
+	expectErr(t, do(t, "PATCH", members+"/"+ownerID, otok, map[string]string{"role": "king"}), 400, "validation_error")
+	if rs := roles(t, base, otok, oid); len(rs) != 2 || rs[ownerID] != "owner" || rs[staffID] != "staff" {
+		t.Fatalf("roles changed: %v", rs)
 	}
 }
 

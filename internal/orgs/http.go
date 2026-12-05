@@ -70,12 +70,13 @@ func (h handlers) members(c *httpx.Ctx, _ struct{}) error {
 func (h handlers) addMember(c *httpx.Ctx, _ struct{}) error {
 	var b struct {
 		Email string `json:"email"`
-		Role  string `json:"role"`
+		Role  any    `json:"role"` // any JSON type: a wrong role is checked after the email lookup (D8)
 	}
 	if err := c.Decode(&b); err != nil {
 		return err
 	}
-	m, err := h.svc.AddMember(c.Context(), c.OrgID, b.Email, b.Role)
+	role, _ := b.Role.(string) // a non-string role becomes "", which AddMember rejects with 400
+	m, err := h.svc.AddMember(c.Context(), c.OrgID, b.Email, role)
 	if err != nil {
 		return err
 	}
