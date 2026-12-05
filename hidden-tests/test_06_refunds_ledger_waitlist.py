@@ -94,6 +94,21 @@ class Refunds(Case):
         self.assertEqual(three(ledger(w)["summary"]), {"gross_cents": 1400, "refunded_cents": 700, "net_cents": 700})
         self.err(refund(w["otok"], w, o["id"], [tickets[1]["id"]], key), 409, "idempotency_conflict")
 
+    def test_a_used_key_with_an_invalid_ticket_list_is_400_not_409(self):
+        """ "return the first that applies in this order: 401, 404, 403, 400, then 409" """
+        w = world(quantity=10, price_cents=1000)
+        _, btok = register()
+        o1, t1 = buy(btok, w, 2)
+        o2, t2 = buy(btok, w, 1)
+        key = str(uuid.uuid4())
+        self.ok(refund(w["otok"], w, o1["id"], [t1[0]["id"]], key), 201)
+        self.err(refund(w["otok"], w, o1["id"], [], key), 400, "validation_error")
+        self.err(refund(w["otok"], w, o1["id"], [t2[0]["id"]], key), 400, "validation_error")
+        self.err(refund(w["otok"], w, o1["id"], [t1[1]["id"]], key), 409, "idempotency_conflict")   # a valid other body is the conflict
+        j = self.ok(refund(w["otok"], w, o1["id"], [t1[0]["id"]], key), 201)                        # and the replay still replays
+        self.assertEqual(j["order"]["status"], "partially_refunded")
+        self.assertEqual(ledger(w)["summary"]["refunded_cents"], 1000)
+
     def test_only_owner_refunds_and_sees_ledger(self):
         w = world()
         smail = email()
