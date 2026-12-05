@@ -175,7 +175,7 @@ class HostileDomain(Case):
         # plain-text 400, and closes the connection without reading the body, so a client can see a reset
         # instead. The status is right; the body is not in the spec's error format. This test checks only that
         # the request is refused and nothing is created. It used to sit in test_order_bodies, where the reset
-        # made that test fail about one run in six (Wren, 12:04).
+        # made that test fail in 2 of the 8 runs Wren counted (12:04); 30 isolated requests all got the plain 400.
         w = world()
         _, tok = register()
         p = "/api/events/%s/orders" % w["event"]["id"]
