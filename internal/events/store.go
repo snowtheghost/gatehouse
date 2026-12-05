@@ -14,7 +14,7 @@ var errNoRows = errors.New("not found")
 type Store interface {
 	EventInOrg(ctx context.Context, q db.Q, orgID, eventID string) (Event, error)            // errNoRows
 	TicketTypeInEvent(ctx context.Context, q db.Q, eventID, ttID string) (TicketType, error) // errNoRows
-	LockTicketTypes(ctx context.Context, q db.Q, sortedIDs []string) ([]TicketType, error)
+	LockTicketTypes(ctx context.Context, q db.Q, eventID string, sortedIDs []string) ([]TicketType, error)
 	AddCounters(ctx context.Context, q db.Q, ttID string, dSold, dHeld int) error
 
 	InsertEvent(ctx context.Context, q db.Q, e Event) (Event, error)
