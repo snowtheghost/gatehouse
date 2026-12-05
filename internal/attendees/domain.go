@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -131,7 +132,7 @@ func invalid(r ImportRow) string {
 	case r.Name == "":
 		return "name is required"
 	case utf8.RuneCountInString(r.Name) > maxNameChars:
-		return "name must be at most 200 characters"
+		return fmt.Sprintf("name must be at most %d characters", maxNameChars)
 	case strings.IndexFunc(r.Name, unicode.IsControl) >= 0:
 		return "name must not contain control characters"
 	case r.TicketType == "":
