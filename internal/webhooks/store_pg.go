@@ -3,10 +3,12 @@ package webhooks
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
+	"github.com/snowtheghost/gatehouse/internal/platform/httpx"
 )
 
 // PG is the Postgres Store.
@@ -35,5 +37,79 @@ func (PG) InsertOutbox(ctx context.Context, q db.Q, rowID, eventID, webhookID, o
 	_, err := q.Exec(ctx, `INSERT INTO webhook_events (id, event_id, webhook_id, org_id, type, payload)
 		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (event_id, webhook_id) DO NOTHING`,
 		rowID, eventID, webhookID, orgID, eventType, payload)
+	return err
+}
+
+func (PG) InsertWebhook(ctx context.Context, q db.Q, w Webhook) (Webhook, error) {
+	err := q.QueryRow(ctx, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES ($1, $2, $3, $4, $5)
+		RETURNING seq, created_at`, w.ID, w.OrgID, w.URL, w.Events, w.Secret).Scan(&w.Seq, &w.CreatedAt)
+	return w, err
+}
+
+func (PG) ListWebhooks(ctx context.Context, q db.Q, orgID string, page httpx.PageReq) ([]Webhook, error) {
+	rows, err := q.Query(ctx, `SELECT seq, id, org_id, url, events, created_at FROM webhooks
+		WHERE org_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`, orgID, page.After, page.Fetch())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Webhook, error) {
+		var w Webhook
+		err := r.Scan(&w.Seq, &w.ID, &w.OrgID, &w.URL, &w.Events, &w.CreatedAt)
+		return w, err
+	})
+}
+
+// DeleteWebhook removes the webhook; its outbox rows and deliveries go with it (ON DELETE
+// CASCADE), so nothing more is sent. It waits for a delivery in flight to finish.
+func (PG) DeleteWebhook(ctx context.Context, q db.Q, orgID, webhookID string) error {
+	tag, err := q.Exec(ctx, `DELETE FROM webhooks WHERE org_id = $1 AND id = $2`, orgID, webhookID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errNoRows
+	}
+	return err
+}
+
+func (PG) ListDeliveries(ctx context.Context, q db.Q, orgID, webhookID string, page httpx.PageReq) ([]Delivery, error) {
+	rows, err := q.Query(ctx, `SELECT d.seq, d.id, e.event_id, e.type, d.attempt, d.status_code, d.created_at
+		FROM webhook_deliveries d JOIN webhook_events e ON e.id = d.webhook_event_id
+		WHERE e.org_id = $1 AND d.webhook_id = $2 AND d.seq > $3 ORDER BY d.seq LIMIT $4`,
+		orgID, webhookID, page.After, page.Fetch())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Delivery, error) {
+		var d Delivery
+		err := r.Scan(&d.Seq, &d.ID, &d.EventID, &d.Type, &d.Attempt, &d.StatusCode, &d.CreatedAt)
+		return d, err
+	})
+}
+
+// ClaimDue takes FOR UPDATE on the outbox row, so no other worker (in this process or
+// another) can claim it until this transaction ends, and FOR KEY SHARE on the webhook, so a
+// DELETE of the webhook waits for the delivery in flight instead of deadlocking with it.
+func (PG) ClaimDue(ctx context.Context, q db.Q) (Job, error) {
+	var j Job
+	err := q.QueryRow(ctx, `SELECT e.id, e.org_id, e.webhook_id, w.url, w.secret, e.payload, e.attempts
+		FROM webhook_events e JOIN webhooks w ON w.id = e.webhook_id AND w.org_id = e.org_id
+		WHERE e.status = 'pending' AND e.next_attempt_at <= now()
+		ORDER BY e.next_attempt_at, e.seq
+		LIMIT 1
+		FOR UPDATE OF e SKIP LOCKED
+		FOR KEY SHARE OF w SKIP LOCKED`).
+		Scan(&j.RowID, &j.OrgID, &j.WebhookID, &j.URL, &j.Secret, &j.Payload, &j.Attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return j, errNoRows
+	}
+	return j, err
+}
+
+func (PG) RecordAttempt(ctx context.Context, q db.Q, job Job, deliveryID string, attempt int, status *int, state string, retryIn time.Duration) error {
+	if _, err := q.Exec(ctx, `INSERT INTO webhook_deliveries (id, webhook_id, webhook_event_id, attempt, status_code, created_at)
+		VALUES ($1, $2, $3, $4, $5, clock_timestamp())`, deliveryID, job.WebhookID, job.RowID, attempt, status); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `UPDATE webhook_events SET attempts = $3, status = $4,
+		next_attempt_at = clock_timestamp() + $5 * interval '1 millisecond'
+		WHERE org_id = $1 AND id = $2`, job.OrgID, job.RowID, attempt, state, retryIn.Milliseconds())
 	return err
 }

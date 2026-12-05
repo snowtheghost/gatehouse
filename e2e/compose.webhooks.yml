@@ -1,0 +1,17 @@
+# Test only, never part of `docker compose up`: adds the webhook receiver the e2e webhook
+# tests deliver to, and points the app at it. Run from the repo root:
+#   WEBHOOK_ALLOWED_HOSTS=receiver WEBHOOK_RETRY_BASE_SECONDS=1 \
+#     docker compose -f docker-compose.yml -f e2e/compose.webhooks.yml up -d --build --wait
+# "receiver" is in WEBHOOK_ALLOWED_HOSTS; its second name, "receiver-private", is not, so it
+# must be refused like any other private address.
+services:
+  receiver:
+    build: ./e2e/receiver
+    networks:
+      default:
+        aliases: [receiver-private]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64m

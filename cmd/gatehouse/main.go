@@ -34,6 +34,9 @@ import (
 	"github.com/snowtheghost/gatehouse/internal/webhooks"
 )
 
+// webhookWorkers is how many webhook deliveries run at once.
+const webhookWorkers = 4
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
@@ -71,7 +74,7 @@ func run() error {
 	orgsSvc := orgs.NewService(pool, orgs.PG{}, identitySvc)
 	eventsSvc := events.NewService(pool, events.PG{})
 	ordersSvc := orders.NewService(pool, orders.PG{}, cfg.OrderHold)
-	webhooksSvc := webhooks.NewService(pool, webhooks.PG{})
+	webhooksSvc := webhooks.NewService(pool, webhooks.PG{}).WithDelivery(cfg.WebhookAllowHosts, cfg.WebhookRetryBase)
 	waitlistSvc := waitlist.NewService(pool, waitlist.PG{}, eventsSvc, ordersSvc, webhooksSvc)
 	mediaSvc := media.NewService(pool, media.PG{}, eventsSvc)
 
@@ -92,6 +95,9 @@ func run() error {
 	mux.Handle("/", httpx.NotFoundHandler())
 
 	// Workers (order expiry, webhook delivery) start here in later pieces.
+	workCtx, stopWork := context.WithCancel(ctx)
+	waitWebhooks := webhooksSvc.Run(workCtx, webhookWorkers)
+	defer func() { stopWork(); waitWebhooks() }() // before pool.Close: in-flight deliveries finish and are recorded
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
