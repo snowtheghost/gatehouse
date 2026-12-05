@@ -67,6 +67,13 @@ type Ticket struct {
 	CreatedAt    clock.Time  `json:"created_at"`
 }
 
+// EventRef is what an order needs of its event.
+type EventRef struct {
+	ID       string
+	OrgID    string
+	StartsAt time.Time
+}
+
 // Access says how a caller can see an order (from OrderVisibleTo).
 type Access struct {
 	Buyer  bool // the caller placed the order: may pay or cancel it
