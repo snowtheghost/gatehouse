@@ -3,12 +3,14 @@ package webhooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/snowtheghost/gatehouse/internal/platform/db"
@@ -187,5 +189,44 @@ func TestDeleteDuringInFlightDelivery(t *testing.T) {
 	}
 	if _, err := s.WebhookInOrg(context.Background(), pool, org, hook); err == nil {
 		t.Fatal("webhook still there")
+	}
+}
+
+// deadlockOnRecord fails every RecordAttempt with a deadlock, as Postgres would.
+type deadlockOnRecord struct{ PG }
+
+func (deadlockOnRecord) RecordAttempt(context.Context, db.Q, Job, string, int, *int, string, time.Duration) error {
+	return &pgconn.PgError{Code: "40P01"}
+}
+
+// A deadlock after the send must not send again: DeliverNext runs its transaction once
+// (db.InTxOnce), so the receiver gets one request and the row stays pending for later.
+func TestDeliverNextSendsOnceEvenOnDeadlock(t *testing.T) {
+	pool, s, cs := dbService(t)
+	for found := true; found; { // drain rows other tests left due, so the next claim is ours
+		var err error
+		if found, err = s.DeliverNext(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	org := dbtest.Org(t, pool, dbtest.User(t, pool))
+	hook := dbtest.Webhook(t, pool, org, OrderPaid)
+	emit(t, pool, s, org, OrderPaid, map[string]any{"n": 1})
+	s.store = deadlockOnRecord{}
+	_, err := s.DeliverNext(context.Background())
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "40P01" {
+		t.Fatalf("err %v, want the 40P01", err)
+	}
+	total := 0
+	for _, n := range cs.sent {
+		total += n
+	}
+	if total != 1 {
+		t.Fatalf("sent %d times, want once", total)
+	}
+	s.store = PG{}
+	if err := s.Delete(context.Background(), org, hook); err != nil { // its pending row goes with it
+		t.Fatal(err)
 	}
 }

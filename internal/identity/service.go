@@ -75,6 +75,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, stri
 	var token string
 	failed, limited := false, false
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		u, token, failed, limited = User{}, "", false, false // InTx may run fn again: nothing from a failed run
 		if err := s.store.LockLoginEmail(ctx, tx, lower); err != nil {
 			return err
 		}
