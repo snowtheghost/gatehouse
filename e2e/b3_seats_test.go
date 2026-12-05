@@ -470,6 +470,12 @@ func TestSeatRace(t *testing.T) {
 	if held != 2*wins || ordRemaining(t, base, w.eventID, w.ttID) != 10-held {
 		t.Fatalf("%d seats held for %d winners; remaining %d", held, wins, ordRemaining(t, base, w.eventID, w.ttID))
 	}
+	// Asking for every seat now: some are taken, so seat_unavailable (never sold_out, even
+	// when no seat is left at all).
+	expectErr(t, stOrder(t, w, buyers[0], labels...), 409, "seat_unavailable")
+	one := stNewWorld(t, base, []string{"ONLY"}, nil)
+	ordCreated(t, stOrder(t, one, buyers[1], "ONLY"))
+	expectErr(t, stOrder(t, one, buyers[2], "only"), 409, "seat_unavailable")
 }
 
 // "Waitlist: works as before. A freed seat goes to the first person in line, as a pending
@@ -586,7 +592,7 @@ func TestSeatExpiry(t *testing.T) {
 // column after ticket_type."
 func TestSeatCheckinAttendeesExport(t *testing.T) {
 	base := baseURL(t)
-	w := stNewWorld(t, base, []string{"=1", "Q2"}, map[string]any{"price_cents": 0})
+	w := stNewWorld(t, base, []string{"-1", "Q2"}, map[string]any{"price_cents": 0})
 	_, _, buyer := newUser(t, base)
 	_, tickets := ordCreated(t, stOrder(t, w, buyer, "Q2"))
 	code := tickets[0].(map[string]any)["code"].(string)
@@ -614,14 +620,14 @@ func TestSeatCheckinAttendeesExport(t *testing.T) {
 	if recs[1][3] != "Floor" || recs[1][4] != "Q2" || recs[1][5] != "checked_in" || recs[2][4] != "" || recs[2][3] != "Standing" {
 		t.Fatalf("export rows %q", recs[1:])
 	}
-	// A label starting with = is defused like every other cell (T5).
-	_, t2 := ordCreated(t, stOrder(t, w, buyer, "=1"))
-	if t2[0].(map[string]any)["seat"] != "=1" {
+	// A label starting with - is defused like every other cell (T5).
+	_, t2 := ordCreated(t, stOrder(t, w, buyer, "-1"))
+	if t2[0].(map[string]any)["seat"] != "-1" {
 		t.Fatalf("seat %v", t2[0])
 	}
 	r = p10Do(t, "GET", base+"/api/orgs/"+w.orgID+"/events/"+w.eventID+"/attendees.csv", w.owner, "", nil)
 	recs, _ = csv.NewReader(strings.NewReader(string(r.Body))).ReadAll()
-	if recs[3][4] != "'=1" {
+	if recs[3][4] != "'-1" {
 		t.Fatalf("formula seat cell %q", recs[3][4])
 	}
 }

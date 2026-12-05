@@ -511,7 +511,7 @@ func (s *Service) ReleaseHeld(ctx context.Context, tx db.Q, o Order) error {
 func linesOf(items []Item) []Line {
 	out := make([]Line, len(items))
 	for i, it := range items {
-		out[i] = Line{TicketTypeID: it.TicketTypeID, Quantity: it.Quantity}
+		out[i] = Line{TicketTypeID: it.TicketTypeID, Quantity: it.Quantity, Seats: it.Seats}
 	}
 	return out
 }
