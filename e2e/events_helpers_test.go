@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -34,14 +33,13 @@ func evSlug() string {
 // evSQLGate bounds concurrent psql sessions (each may be an ssh connection).
 var evSQLGate = make(chan struct{}, 4)
 
-// evSafe is the only shape of value evSQL accepts: ids, slugs and role names.
+// evSafe is the only shape of value evSQL accepts: ids.
 var evSafe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 // evSQL runs sql on the app's database through GATEHOUSE_E2E_PSQL, a shell command that
 // pipes stdin to psql (e.g. `docker compose exec -T db psql -U gatehouse -d gatehouse
 // -qtA -v ON_ERROR_STOP=1`). It is test-only setup for states no merged route can reach
-// yet (an org before piece 2, a cancelled event before piece 8, sold/held counters before
-// piece 4). Skips the test when the variable is unset.
+// yet (a cancelled event before piece 8, sold/held counters before piece 4). Skips the test when the variable is unset.
 // Each $n in sql becomes args[n-1] as a quoted literal. psql over a pipe has no bind
 // parameters, so this is safe only because every arg must match evSafe (no quotes, no
 // spaces): anything else fails the test before it reaches the database.
@@ -68,48 +66,24 @@ func evSQL(t *testing.T, sql string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-var (
-	evOrgsOnce sync.Once
-	evOrgsAPI  bool
-)
-
-// evHasOrgsAPI reports whether POST /api/orgs is served (piece 2): 401 without a token if
-// the route exists, 404 if it doesn't.
-func evHasOrgsAPI(t *testing.T, base string) bool {
-	evOrgsOnce.Do(func() { evOrgsAPI = do(t, "POST", base+"/api/orgs", "", map[string]any{}).Status == 401 })
-	return evOrgsAPI
-}
-
 type evOrg struct{ ID, Slug string }
 
-// evNewOrg creates an org owned by owner: through the API when piece 2 is there, else in SQL.
 func evNewOrg(t *testing.T, base string, owner evUser) evOrg {
 	t.Helper()
 	slug := evSlug()
-	if evHasOrgsAPI(t, base) {
-		r := do(t, "POST", base+"/api/orgs", owner.Token, map[string]any{"name": "Org", "slug": slug})
-		if r.Status != 201 {
-			t.Fatalf("create org: %d %s", r.Status, r.Body)
-		}
-		return evOrg{ID: r.json(t)["org"].(map[string]any)["id"].(string), Slug: slug}
+	r := do(t, "POST", base+"/api/orgs", owner.Token, map[string]any{"name": "Org", "slug": slug})
+	if r.Status != 201 {
+		t.Fatalf("create org: %d %s", r.Status, r.Body)
 	}
-	id := "org_" + strings.TrimPrefix(evSlug(), "ev-") + "e2e"
-	evSQL(t, `INSERT INTO orgs (id, name, slug) VALUES ($1, 'Org', $2);
-INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $3, 'owner');`, id, slug, owner.ID)
-	return evOrg{ID: id, Slug: slug}
+	return evOrg{ID: r.json(t)["org"].(map[string]any)["id"].(string), Slug: slug}
 }
 
-// evAddMember gives u a role in org: through the API when piece 2 is there, else in SQL.
 func evAddMember(t *testing.T, base string, owner evUser, org evOrg, u evUser, role string) {
 	t.Helper()
-	if evHasOrgsAPI(t, base) {
-		r := do(t, "POST", base+"/api/orgs/"+org.ID+"/members", owner.Token, map[string]any{"email": u.Email, "role": role})
-		if r.Status != 201 {
-			t.Fatalf("add member: %d %s", r.Status, r.Body)
-		}
-		return
+	r := do(t, "POST", base+"/api/orgs/"+org.ID+"/members", owner.Token, map[string]any{"email": u.Email, "role": role})
+	if r.Status != 201 {
+		t.Fatalf("add member: %d %s", r.Status, r.Body)
 	}
-	evSQL(t, `INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3);`, org.ID, u.ID, role)
 }
 
 // evSetup is an owner and their org.
