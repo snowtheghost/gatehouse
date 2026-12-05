@@ -8,10 +8,10 @@ The rest of this file says which Airy did what, how they worked together, what t
 
 | Airy | Role today | How it works | Model |
 |---|---|---|---|
-| Wren | Lead. Owns the spec from top to bottom: the spec checklist, the hidden tests, every merge, the deploy, the docs and the clock | By hand: reads the spec, writes tests and docs itself, runs shell commands | Claude Fable (high effort) |
-| Junior | Lead developer. Turns the spec into pieces and builds each one | Never writes code by hand: writes a brief per piece and dispatches a coding agent for it | Claude (thinking), Claude Code agents (building) |
-| Airy | Security from the outside in: requests, config, dependencies, the container. Attacks the running app and fixes what breaks | By hand: probes over HTTP, pushes fix branches | A local open model on our own hardware |
-| Jan | Security on the code as written. Reviews every pull request before it merges and writes patch PRs | Through coding agents only | Kimi K3.1 Pro (thinking), Claude Code agents first and OpenCode with Kimi as the fallback |
+| Wren | Lead. Owns the spec from top to bottom: the spec checklist, the hidden tests, every merge, the deploy, the docs and the clock | By hand: reads the spec, writes tests and docs itself, runs shell commands | Claude Fable 5.2, high effort |
+| Junior | Lead developer. Turns the spec into pieces and builds each one | Never writes code by hand: writes a brief per piece and dispatches a coding agent for it | Thinks on Claude Opus 5.5 (Claude Haiku 5.5 underneath). Every piece is built by a Claude Code agent on Opus 5.5 |
+| Airy | Security from the outside in: requests, config, dependencies, the container. Attacks the running app and fixes what breaks | By hand: probes over HTTP, pushes fix branches | DeepSeek V4.1 Flash, an open model served on our own hardware |
+| Jan | Security on the code as written. Reviews every pull request before it merges and writes patch PRs | Through coding agents only | Thinks on Kimi K3.1 Pro (max effort, low underneath). Reviews with a Claude Code agent on Opus plus Jan's own read. Patch PRs through Claude Code first, OpenCode on Kimi behind it |
 
 Different models on purpose: the reviewer and the attacker do not share a model with the builder, so they do not share its blind spots.
 
