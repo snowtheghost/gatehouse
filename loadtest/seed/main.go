@@ -4,17 +4,12 @@
 // one-ticket orders (5,000 orders, so 5,000 payment entries). It writes the ids and tokens
 // the load runner needs to -out.
 //
-// Until piece 5 (pay) is merged, pass -pay-sql with a shell command that runs psql on the
-// app's database: the seeder pipes pay.sql into it instead of calling the pay route.
-//
 //	go run ./loadtest/seed -url http://localhost:8080
-//	go run ./loadtest/seed -pay-sql 'docker compose exec -T db psql -U gatehouse -d gatehouse'
 package main
 
 import (
 	"bytes"
 	"crypto/rand"
-	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -23,8 +18,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"os/exec"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -44,15 +37,11 @@ const (
 	successCardTest = "4242424242424242"
 )
 
-//go:embed pay.sql
-var paySQL string
-
 var client = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: workers}}
 
 func main() {
 	base := flag.String("url", envOr("GATEHOUSE_URL", "http://localhost:8080"), "app base URL")
 	out := flag.String("out", "loadtest/seed.json", "where to write the dataset for the load runner")
-	paySQLCmd := flag.String("pay-sql", "", "shell command running psql on the app's db; pays orders with pay.sql instead of the API (until piece 5 is merged)")
 	flag.Parse()
 	api := api{base: strings.TrimRight(*base, "/")}
 	start := time.Now()
@@ -97,30 +86,14 @@ func main() {
 	}))
 	step(fmt.Sprintf("%d orders", len(d.OrderIDs)))
 
-	if *paySQLCmd != "" {
-		check(payWithSQL(*paySQLCmd, d.OrgID))
-	} else {
-		check(parallel(len(d.OrderIDs), func(i int) error {
-			return api.do("POST", "/api/orders/"+d.OrderIDs[i]+"/pay", d.BuyerTokens[i%numBuyers],
-				map[string]any{"card_number": successCardTest}, 200, nil)
-		}))
-	}
+	check(parallel(len(d.OrderIDs), func(i int) error {
+		return api.do("POST", "/api/orders/"+d.OrderIDs[i]+"/pay", d.BuyerTokens[i%numBuyers],
+			map[string]any{"card_number": successCardTest}, 200, nil)
+	}))
 	step(fmt.Sprintf("%d orders paid", len(d.OrderIDs)))
 
 	check(dataset.Write(*out, d))
 	step("wrote " + *out)
-}
-
-// payWithSQL pipes pay.sql for orgID into cmd (a psql reading stdin). The id comes from
-// our own API response; it is checked against the id alphabet before it goes into \set.
-func payWithSQL(cmd, orgID string) error {
-	if !regexp.MustCompile(`^[a-z0-9_]{1,64}$`).MatchString(orgID) {
-		return fmt.Errorf("unexpected org id %q", orgID)
-	}
-	c := exec.Command("sh", "-c", cmd)
-	c.Stdin = strings.NewReader(`\set org ` + orgID + "\n" + paySQL)
-	c.Stdout, c.Stderr = os.Stdout, os.Stderr
-	return c.Run()
 }
 
 type api struct{ base string }
