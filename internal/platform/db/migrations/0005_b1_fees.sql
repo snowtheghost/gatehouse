@@ -33,3 +33,5 @@ ALTER TABLE tickets
     ADD COLUMN fee_cents      bigint NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
     ADD COLUMN tax_cents      bigint NOT NULL DEFAULT 0 CHECK (tax_cents >= 0),
     ADD COLUMN refunded_cents bigint NOT NULL DEFAULT 0 CHECK (refunded_cents >= 0);
+-- Before fees and tax, every void ticket of an order was paid back exactly its price.
+UPDATE tickets SET refunded_cents = price_cents WHERE status = 'void';

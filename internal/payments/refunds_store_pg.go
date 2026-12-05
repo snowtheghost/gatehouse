@@ -42,7 +42,7 @@ func collectRefundTickets(rows pgx.Rows, err error) ([]RefundTicket, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (RefundTicket, error) {
 		var t RefundTicket
-		return t, r.Scan(&t.ID, &t.TicketTypeID, &t.Status, &t.PriceCents)
+		return t, r.Scan(&t.ID, &t.TicketTypeID, &t.Status, &t.PricePaidCents, &t.FeeCents, &t.TaxCents)
 	})
 }
 
@@ -50,13 +50,13 @@ func collectRefundTickets(rows pgx.Rows, err error) ([]RefundTicket, error) {
 // refunds naming the same tickets never deadlock; a check-in or a second refund of a ticket
 // waits for this transaction and then sees the ticket void.
 func (RefundPG) LockTickets(ctx context.Context, q db.Q, orgID, orderID string, ticketIDs []string) ([]RefundTicket, error) {
-	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents FROM tickets
+	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents, fee_cents, tax_cents FROM tickets
 		WHERE id = ANY($1) AND order_id = $2 AND org_id = $3 ORDER BY id COLLATE "C" FOR NO KEY UPDATE`,
 		ticketIDs, orderID, orgID))
 }
 
 func (RefundPG) LockUnvoidedTickets(ctx context.Context, q db.Q, orgID, orderID string) ([]RefundTicket, error) {
-	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents FROM tickets
+	return collectRefundTickets(q.Query(ctx, `SELECT id, ticket_type_id, status, price_cents, fee_cents, tax_cents FROM tickets
 		WHERE order_id = $1 AND org_id = $2 AND status <> 'void' ORDER BY id COLLATE "C" FOR NO KEY UPDATE`,
 		orderID, orgID))
 }
@@ -67,9 +67,12 @@ func (RefundPG) InsertRefund(ctx context.Context, q db.Q, orgID string, r Refund
 	return r, err
 }
 
-func (RefundPG) VoidTickets(ctx context.Context, q db.Q, orgID, orderID, refundID string, ticketIDs []string) (int, error) {
-	tag, err := q.Exec(ctx, `UPDATE tickets SET status = 'void', voided_at = now(), refund_id = $1
-		WHERE id = ANY($2) AND order_id = $3 AND org_id = $4 AND status <> 'void'`, refundID, ticketIDs, orderID, orgID)
+// VoidTickets pairs each id with its refunded_cents through unnest of two arrays of the same
+// length (both parameters).
+func (RefundPG) VoidTickets(ctx context.Context, q db.Q, orgID, orderID, refundID string, ticketIDs []string, refunded []int64) (int, error) {
+	tag, err := q.Exec(ctx, `UPDATE tickets t SET status = 'void', voided_at = now(), refund_id = $1, refunded_cents = x.refunded
+		FROM unnest($2::text[], $5::bigint[]) AS x(id, refunded)
+		WHERE t.id = x.id AND t.order_id = $3 AND t.org_id = $4 AND t.status <> 'void'`, refundID, ticketIDs, orderID, orgID, refunded)
 	return int(tag.RowsAffected()), err
 }
 
@@ -107,11 +110,29 @@ func (RefundPG) LedgerPage(ctx context.Context, q db.Q, orgID string, all bool, 
 	})
 }
 
-// LedgerSums is computed in SQL over every entry the caller sees in one statement (one snapshot).
-func (RefundPG) LedgerSums(ctx context.Context, q db.Q, orgID string, all bool, led []string) (int64, int64, error) {
-	var gross, refunded int64
-	err := q.QueryRow(ctx, `SELECT COALESCE(SUM(l.amount_cents) FILTER (WHERE l.type = $4), 0),
-		COALESCE(SUM(l.amount_cents) FILTER (WHERE l.type = $5), 0)`+ledgerFrom,
-		orgID, all, led, EntryPayment, EntryRefund).Scan(&gross, &refunded)
-	return gross, refunded, err
+// LedgerSums is computed in SQL in one statement (one snapshot): the entries the caller sees
+// (ledgerFrom), and the tickets of the events whose entries they see (the same org and lead
+// filter, $1 to $3), for D28:
+//   - tax_cents: the tax on every ticket that is not void (both kinds of refund return it);
+//   - fees_cents: the fee each ticket kept. A ticket that is not void kept its fee. A void
+//     ticket kept what it was charged minus what it was paid back: a refund pays back
+//     price_paid + tax, so its fee is kept; an event cancel pays back price_paid + fee + tax,
+//     so nothing is (payments.RefundFor). Comp tickets cost 0 and add 0.
+//
+// Every ticket row is a paid ticket: tickets are issued only when their order is paid (or
+// as comps, which cost nothing).
+func (RefundPG) LedgerSums(ctx context.Context, q db.Q, orgID string, all bool, led []string) (int64, int64, int64, int64, error) {
+	var gross, refunded, fees, tax int64
+	err := q.QueryRow(ctx, `WITH entries AS (
+			SELECT COALESCE(SUM(l.amount_cents) FILTER (WHERE l.type = $4), 0) AS gross,
+				COALESCE(SUM(l.amount_cents) FILTER (WHERE l.type = $5), 0) AS refunded`+ledgerFrom+`),
+		kept AS (
+			SELECT COALESCE(SUM(CASE WHEN t.status = 'void' THEN t.price_cents + t.fee_cents + t.tax_cents - t.refunded_cents
+					ELSE t.fee_cents END), 0) AS fees,
+				COALESCE(SUM(t.tax_cents) FILTER (WHERE t.status <> 'void'), 0) AS tax
+			FROM events e JOIN tickets t ON t.event_id = e.id AND t.org_id = e.org_id
+			WHERE e.org_id = $1 AND ($2 OR e.team_id = ANY($3)))
+		SELECT entries.gross, entries.refunded, kept.fees, kept.tax FROM entries, kept`,
+		orgID, all, led, EntryPayment, EntryRefund).Scan(&gross, &refunded, &fees, &tax)
+	return gross, refunded, fees, tax, err
 }
