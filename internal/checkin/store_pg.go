@@ -48,6 +48,7 @@ func (PG) Attendees(ctx context.Context, q db.Q, orgID, eventID, pattern string,
 	sql := `SELECT ` + ticketCols + ` FROM tickets t WHERE t.event_id = $2 AND t.org_id = $1 AND t.seq > $3`
 	args := []any{orgID, eventID, after, limit}
 	if pattern != "" {
+		// Safe: only this constant clause is appended; the search text is bound as $5 (escaped by SearchPattern, T4).
 		sql += ` AND (t.holder_name ILIKE $5 ESCAPE '\' OR t.holder_email ILIKE $5 ESCAPE '\')`
 		args = append(args, pattern)
 	}

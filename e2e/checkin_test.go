@@ -22,7 +22,7 @@ import (
 )
 
 func TestCheckInMarksTicketOnce(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	tk := ckTickets(t, w.org, w.event, w.tt, ckTicket{Name: "Ada"}, ckTicket{Name: "Bo"})
 
@@ -31,7 +31,7 @@ func TestCheckInMarksTicketOnce(t *testing.T) {
 	if r.Status != 200 {
 		t.Fatalf("check-in: %d %s", r.Status, r.Body)
 	}
-	got := r.obj(t)["ticket"].(map[string]any)
+	got := r.json(t)["ticket"].(map[string]any)
 	if got["id"] != tk[0].ID || got["status"] != "checked_in" || got["holder_name"] != "Ada" || got["holder_email"] != tk[0].Email {
 		t.Fatalf("ticket %v", got)
 	}
@@ -44,10 +44,10 @@ func TestCheckInMarksTicketOnce(t *testing.T) {
 		t.Fatalf("response echoes the ticket code: %s", r.Body)
 	}
 
-	ckExpect(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "already_checked_in")
-	ckExpect(t, w.checkIn(t, w.staff, w.event, tk[0].Code), 409, "already_checked_in")
+	expectErr(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "already_checked_in")
+	expectErr(t, w.checkIn(t, w.staff, w.event, tk[0].Code), 409, "already_checked_in")
 	// the other ticket is untouched, and staff may check it in
-	if st := ckSQL(t, "SELECT status FROM tickets WHERE id = "+lit(tk[1].ID)); st != "valid" {
+	if st := ckStatus(t, tk[1].ID); st != "valid" {
 		t.Fatalf("other ticket is %q", st)
 	}
 	if r := w.checkIn(t, w.staff, w.event, tk[1].Code); r.Status != 200 {
@@ -56,18 +56,18 @@ func TestCheckInMarksTicketOnce(t *testing.T) {
 }
 
 func TestCheckInVoidAndAlreadyCheckedInSeeds(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	tk := ckTickets(t, w.org, w.event, w.tt, ckTicket{Status: "void"}, ckTicket{Status: "checked_in"})
-	ckExpect(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "ticket_void")
-	ckExpect(t, w.checkIn(t, w.owner, w.event, tk[1].Code), 409, "already_checked_in")
-	if st := ckSQL(t, "SELECT status FROM tickets WHERE id = "+lit(tk[0].ID)); st != "void" {
+	expectErr(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "ticket_void")
+	expectErr(t, w.checkIn(t, w.owner, w.event, tk[1].Code), 409, "already_checked_in")
+	if st := ckStatus(t, tk[0].ID); st != "void" {
 		t.Fatalf("void ticket became %q", st)
 	}
 }
 
 func TestCheckInUnknownCodeOrOtherEventIs404(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	other, otherTT := ckAddEvent(t, w.org)
 	stranger := ckNewWorld(t, base)
@@ -75,13 +75,13 @@ func TestCheckInUnknownCodeOrOtherEventIs404(t *testing.T) {
 	otherEv := ckTickets(t, w.org, other, otherTT)
 	otherOrg := ckTickets(t, stranger.org, stranger.event, stranger.tt)
 
-	ckExpect(t, w.checkIn(t, w.owner, w.event, "no-such-code"), 404, "not_found")
-	ckExpect(t, w.checkIn(t, w.owner, w.event, strings.ToLower(mine[0].Code)), 404, "not_found")
-	ckExpect(t, w.checkIn(t, w.owner, w.event, otherEv[0].Code), 404, "not_found")
-	ckExpect(t, w.checkIn(t, w.owner, other, mine[0].Code), 404, "not_found")
-	ckExpect(t, w.checkIn(t, w.owner, w.event, otherOrg[0].Code), 404, "not_found")
+	expectErr(t, w.checkIn(t, w.owner, w.event, "no-such-code"), 404, "not_found")
+	expectErr(t, w.checkIn(t, w.owner, w.event, strings.ToLower(mine[0].Code)), 404, "not_found")
+	expectErr(t, w.checkIn(t, w.owner, w.event, otherEv[0].Code), 404, "not_found")
+	expectErr(t, w.checkIn(t, w.owner, other, mine[0].Code), 404, "not_found")
+	expectErr(t, w.checkIn(t, w.owner, w.event, otherOrg[0].Code), 404, "not_found")
 	for _, id := range []string{mine[0].ID, otherEv[0].ID, otherOrg[0].ID} {
-		if st := ckSQL(t, "SELECT status FROM tickets WHERE id = "+lit(id)); st != "valid" {
+		if st := ckStatus(t, id); st != "valid" {
 			t.Fatalf("ticket %s became %q", id, st)
 		}
 	}
@@ -92,31 +92,31 @@ func TestCheckInUnknownCodeOrOtherEventIs404(t *testing.T) {
 }
 
 func TestCheckInAccessAndValidationOrder(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	stranger := ckNewWorld(t, base)
 	tk := ckTickets(t, w.org, w.event, w.tt)
-	_, _, attendee := ckRegister(t, base, "Attendee")
-	post := func(org, event, token string, body any) ckResp {
-		return ckDo(t, "POST", base+"/api/orgs/"+org+"/events/"+event+"/check-in", token, body)
+	_, attendee := register(t, base, uniqEmail())
+	post := func(org, event, token string, body any) resp {
+		return do(t, "POST", base+"/api/orgs/"+org+"/events/"+event+"/check-in", token, body)
 	}
 	good := map[string]string{"code": tk[0].Code}
 
-	ckExpect(t, post(w.org, w.event, "", good), 401, "unauthenticated")
-	ckExpect(t, post("org_nope", w.event, "bad-token", "{"), 401, "unauthenticated")
-	ckExpect(t, post(w.org, w.event, attendee, good), 404, "not_found")       // not a member
-	ckExpect(t, post(w.org, w.event, attendee, "{"), 404, "not_found")        // 404 before 400
-	ckExpect(t, post(w.org, w.event, stranger.owner, good), 404, "not_found") // owner of another org
-	ckExpect(t, post(w.org, "evt_nope", w.owner, good), 404, "not_found")
-	ckExpect(t, post(w.org, "evt_nope", w.owner, "{"), 404, "not_found")
-	ckExpect(t, post(w.org, stranger.event, w.owner, good), 404, "not_found") // another org's event under my org
-	ckExpect(t, post(stranger.org, stranger.event, w.owner, good), 404, "not_found")
+	expectErr(t, post(w.org, w.event, "", good), 401, "unauthenticated")
+	expectErr(t, post("org_nope", w.event, "bad-token", "{"), 401, "unauthenticated")
+	expectErr(t, post(w.org, w.event, attendee, good), 404, "not_found")       // not a member
+	expectErr(t, post(w.org, w.event, attendee, "{"), 404, "not_found")        // 404 before 400
+	expectErr(t, post(w.org, w.event, stranger.owner, good), 404, "not_found") // owner of another org
+	expectErr(t, post(w.org, "evt_nope", w.owner, good), 404, "not_found")
+	expectErr(t, post(w.org, "evt_nope", w.owner, "{"), 404, "not_found")
+	expectErr(t, post(w.org, stranger.event, w.owner, good), 404, "not_found") // another org's event under my org
+	expectErr(t, post(stranger.org, stranger.event, w.owner, good), 404, "not_found")
 
 	for _, body := range []any{"{", "", `{}`, `{"code":""}`, `{"code":null}`, `{"code":123}`, `{"code":["x"]}`,
 		`{"code":"x","extra":1}`, `[]`} {
-		ckExpect(t, post(w.org, w.event, w.owner, body), 400, "validation_error")
+		expectErr(t, post(w.org, w.event, w.owner, body), 400, "validation_error")
 	}
-	if st := ckSQL(t, "SELECT status FROM tickets WHERE id = "+lit(tk[0].ID)); st != "valid" {
+	if st := ckStatus(t, tk[0].ID); st != "valid" {
 		t.Fatalf("ticket became %q", st)
 	}
 	if r := post(w.org, w.event, w.staff, good); r.Status != 200 {
@@ -125,11 +125,11 @@ func TestCheckInAccessAndValidationOrder(t *testing.T) {
 }
 
 func TestCheckInConcurrentScansExactlyOneWins(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	tk := ckTickets(t, w.org, w.event, w.tt)
 	const n = 50
-	statuses := make([]ckResp, n)
+	statuses := make([]resp, n)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for i := range n {
@@ -152,7 +152,7 @@ func TestCheckInConcurrentScansExactlyOneWins(t *testing.T) {
 		case 200:
 			ok++
 		case 409:
-			ckExpect(t, r, 409, "already_checked_in")
+			expectErr(t, r, 409, "already_checked_in")
 		default:
 			t.Fatalf("unexpected %d %s", r.Status, r.Body)
 		}
@@ -163,21 +163,21 @@ func TestCheckInConcurrentScansExactlyOneWins(t *testing.T) {
 }
 
 func TestCheckInEmitsOneWebhookWithoutCode(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	tk := ckTickets(t, w.org, w.event, w.tt, ckTicket{Name: "Hook"}, ckTicket{Status: "void"})
-	ckSQL(t, fmt.Sprintf(`INSERT INTO webhooks (id, org_id, url, events, secret) VALUES
-		(%s, %s, 'https://example.com/a', '{ticket.checked_in}', 's'),
-		(%s, %s, 'https://example.com/b', '{order.paid}', 's')`,
-		lit(ids.New(ids.Webhook)), lit(w.org), lit(ids.New(ids.Webhook)), lit(w.org)))
+	ckQuery(t, `INSERT INTO webhooks (id, org_id, url, events, secret) VALUES
+		($1, $3, 'https://example.com/a', '{ticket.checked_in}', 's'),
+		($2, $3, 'https://example.com/b', '{order.paid}', 's')`, ids.New(ids.Webhook), ids.New(ids.Webhook), w.org)
 
 	if r := w.checkIn(t, w.owner, w.event, tk[0].Code); r.Status != 200 {
 		t.Fatalf("check-in: %d %s", r.Status, r.Body)
 	}
-	ckExpect(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "already_checked_in")
-	ckExpect(t, w.checkIn(t, w.owner, w.event, tk[1].Code), 409, "ticket_void")
+	expectErr(t, w.checkIn(t, w.owner, w.event, tk[0].Code), 409, "already_checked_in")
+	expectErr(t, w.checkIn(t, w.owner, w.event, tk[1].Code), 409, "ticket_void")
 
-	out := ckSQL(t, "SELECT w.url, e.type, convert_from(e.payload, 'UTF8') FROM webhook_events e JOIN webhooks w ON w.id = e.webhook_id WHERE e.org_id = "+lit(w.org))
+	out := ckQuery(t, `SELECT w.url, e.type, convert_from(e.payload, 'UTF8') FROM webhook_events e
+		JOIN webhooks w ON w.id = e.webhook_id WHERE e.org_id = $1`, w.org)
 	lines := strings.Split(out, "\n")
 	if len(lines) != 1 {
 		t.Fatalf("want exactly one outbox row, got %q", out)
@@ -197,7 +197,7 @@ func TestCheckInEmitsOneWebhookWithoutCode(t *testing.T) {
 }
 
 func TestAttendeesListAndSearch(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	other, otherTT := ckAddEvent(t, w.org)
 	tk := ckTickets(t, w.org, w.event, w.tt,
@@ -215,7 +215,7 @@ func TestAttendeesListAndSearch(t *testing.T) {
 		if q != "" {
 			u += "?q=" + url.QueryEscape(q)
 		}
-		items, next := ckDo(t, "GET", u, w.owner, nil).items(t)
+		items, next := ckPage(t, do(t, "GET", u, w.owner, nil))
 		if next != nil {
 			t.Fatalf("unexpected next_cursor")
 		}
@@ -271,7 +271,7 @@ func TestAttendeesListAndSearch(t *testing.T) {
 }
 
 func TestAttendeesPagination(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	var seed []ckTicket
 	for i := range 5 {
@@ -286,7 +286,7 @@ func TestAttendeesPagination(t *testing.T) {
 		if pages > 5 {
 			t.Fatal("too many pages")
 		}
-		items, next := ckDo(t, "GET", u, w.staff, nil).items(t)
+		items, next := ckPage(t, do(t, "GET", u, w.staff, nil))
 		if len(items) > 2 {
 			t.Fatalf("page of %d", len(items))
 		}
@@ -307,42 +307,42 @@ func TestAttendeesPagination(t *testing.T) {
 	}
 
 	// with ?q=, the cursor continues the filtered list
-	items, next := ckDo(t, "GET", w.url(w.event, "/attendees?q=page&limit=3"), w.owner, nil).items(t)
+	items, next := ckPage(t, do(t, "GET", w.url(w.event, "/attendees?q=page&limit=3"), w.owner, nil))
 	if len(items) != 3 || next == nil {
 		t.Fatalf("q page 1: %d items", len(items))
 	}
-	items, next = ckDo(t, "GET", w.url(w.event, "/attendees?q=page&limit=3&cursor="+url.QueryEscape(*next)), w.owner, nil).items(t)
+	items, next = ckPage(t, do(t, "GET", w.url(w.event, "/attendees?q=page&limit=3&cursor="+url.QueryEscape(*next)), w.owner, nil))
 	if len(items) != 2 || next != nil || items[1]["id"] != tk[4].ID {
 		t.Fatalf("q page 2: %v", items)
 	}
 
 	for _, q := range []string{"limit=0", "limit=-1", "limit=x", "cursor=nope", "cursor="} {
-		ckExpect(t, ckDo(t, "GET", w.url(w.event, "/attendees?"+q), w.owner, nil), 400, "validation_error")
+		expectErr(t, do(t, "GET", w.url(w.event, "/attendees?"+q), w.owner, nil), 400, "validation_error")
 	}
-	if items, _ := ckDo(t, "GET", w.url(w.event, "/attendees?limit=1000"), w.owner, nil).items(t); len(items) != 6 {
+	if items, _ := ckPage(t, do(t, "GET", w.url(w.event, "/attendees?limit=1000"), w.owner, nil)); len(items) != 6 {
 		t.Fatalf("limit over 100: %d items", len(items))
 	}
 }
 
 func TestAttendeesAccess(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
 	stranger := ckNewWorld(t, base)
 	ckTickets(t, stranger.org, stranger.event, stranger.tt, ckTicket{Name: "Secret"})
-	_, _, attendee := ckRegister(t, base, "Attendee")
-	get := func(org, event, token string) ckResp {
-		return ckDo(t, "GET", base+"/api/orgs/"+org+"/events/"+event+"/attendees", token, nil)
+	_, attendee := register(t, base, uniqEmail())
+	get := func(org, event, token string) resp {
+		return do(t, "GET", base+"/api/orgs/"+org+"/events/"+event+"/attendees", token, nil)
 	}
-	ckExpect(t, get(w.org, w.event, ""), 401, "unauthenticated")
-	ckExpect(t, get("org_nope", "evt_nope", "bad"), 401, "unauthenticated")
-	ckExpect(t, get(w.org, w.event, attendee), 404, "not_found")
-	ckExpect(t, get(stranger.org, stranger.event, w.owner), 404, "not_found")
-	ckExpect(t, get(w.org, stranger.event, w.owner), 404, "not_found")
-	ckExpect(t, get(w.org, "evt_nope", w.owner), 404, "not_found")
-	ckExpect(t, ckDo(t, "GET", w.url("evt_nope", "/attendees?limit=0"), w.owner, nil), 404, "not_found") // 404 before 400
-	ckExpect(t, ckDo(t, "GET", base+"/api/orgs/"+w.org+"/events/"+w.event+"/attendees?limit=0", attendee, nil), 404, "not_found")
+	expectErr(t, get(w.org, w.event, ""), 401, "unauthenticated")
+	expectErr(t, get("org_nope", "evt_nope", "bad"), 401, "unauthenticated")
+	expectErr(t, get(w.org, w.event, attendee), 404, "not_found")
+	expectErr(t, get(stranger.org, stranger.event, w.owner), 404, "not_found")
+	expectErr(t, get(w.org, stranger.event, w.owner), 404, "not_found")
+	expectErr(t, get(w.org, "evt_nope", w.owner), 404, "not_found")
+	expectErr(t, do(t, "GET", w.url("evt_nope", "/attendees?limit=0"), w.owner, nil), 404, "not_found") // 404 before 400
+	expectErr(t, do(t, "GET", base+"/api/orgs/"+w.org+"/events/"+w.event+"/attendees?limit=0", attendee, nil), 404, "not_found")
 	for _, tok := range []string{w.owner, w.staff} {
-		if items, _ := get(w.org, w.event, tok).items(t); len(items) != 0 {
+		if items, _ := ckPage(t, get(w.org, w.event, tok)); len(items) != 0 {
 			t.Fatalf("empty event lists %v", items)
 		}
 	}
@@ -351,17 +351,17 @@ func TestAttendeesAccess(t *testing.T) {
 // Spec: "p95 latency stays under 500 ms ... the attendee list ... List routes are called
 // with their default limit." 10,000 tickets on one event, 50 concurrent clients.
 func TestAttendeesP95UnderLoad(t *testing.T) {
-	base := ckBase(t)
+	base := baseURL(t)
 	w := ckNewWorld(t, base)
-	ckSQL(t, fmt.Sprintf(`INSERT INTO tickets (id, code, org_id, event_id, ticket_type_id, holder_email, holder_name, price_cents)
-SELECT 'tkt_p9load' || md5(random()::text) || g, upper(md5(random()::text)) || g, %s, %s, %s,
-       'load' || g || '@example.com', 'Load ' || g, 0
-FROM generate_series(1, 10000) g`, lit(w.org), lit(w.event), lit(w.tt)))
+	ckQuery(t, `INSERT INTO tickets (id, code, org_id, event_id, ticket_type_id, holder_email, holder_name, price_cents)
+		SELECT 'tkt_p9load' || md5(random()::text) || g, upper(md5(random()::text)) || g, $1, $2, $3,
+			'load' || g || '@example.com', 'Load ' || g, 0
+		FROM generate_series(1, 10000) g`, w.org, w.event, w.tt)
 
-	if items, next := ckDo(t, "GET", w.url(w.event, "/attendees"), w.owner, nil).items(t); len(items) != 50 || next == nil {
+	if items, next := ckPage(t, do(t, "GET", w.url(w.event, "/attendees"), w.owner, nil)); len(items) != 50 || next == nil {
 		t.Fatalf("default page: %d items", len(items))
 	}
-	_, next := ckDo(t, "GET", w.url(w.event, "/attendees?limit=100"), w.owner, nil).items(t)
+	_, next := ckPage(t, do(t, "GET", w.url(w.event, "/attendees?limit=100"), w.owner, nil))
 	paths := []string{"/attendees", "/attendees?q=load%201", "/attendees?q=9999", "/attendees?cursor=" + url.QueryEscape(*next)}
 
 	const clients, perClient = 50, 6
@@ -374,7 +374,7 @@ FROM generate_series(1, 10000) g`, lit(w.org), lit(w.event), lit(w.tt)))
 			defer wg.Done()
 			for i := range perClient {
 				start := time.Now()
-				r := ckDo(t, "GET", w.url(w.event, paths[(c+i)%len(paths)]), w.owner, nil)
+				r := do(t, "GET", w.url(w.event, paths[(c+i)%len(paths)]), w.owner, nil)
 				d := time.Since(start)
 				if r.Status != 200 {
 					t.Errorf("status %d: %s", r.Status, r.Body)
