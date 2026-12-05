@@ -1,0 +1,54 @@
+// Package checkin is check-in at the door and the attendee list (piece 9).
+package checkin
+
+import (
+	"strings"
+
+	"github.com/snowtheghost/gatehouse/internal/orders"
+	"github.com/snowtheghost/gatehouse/internal/platform/apperr"
+	"github.com/snowtheghost/gatehouse/internal/platform/clock"
+)
+
+// Ticket is a ticket as check-in, its webhook and the attendee list show it. It has no
+// code: the code is the entry credential, the scanner already holds it and the list never
+// needs it (T17).
+type Ticket struct {
+	Seq          int64       `json:"-"`
+	ID           string      `json:"id"`
+	OrderID      *string     `json:"order_id"` // null for complimentary (CSV-imported) tickets
+	EventID      string      `json:"event_id"`
+	TicketTypeID string      `json:"ticket_type_id"`
+	HolderEmail  string      `json:"holder_email"`
+	HolderName   string      `json:"holder_name"`
+	Status       string      `json:"status"`
+	PriceCents   int64       `json:"price_cents"`
+	CheckedInAt  *clock.Time `json:"checked_in_at"`
+	CreatedAt    clock.Time  `json:"created_at"`
+}
+
+// ValidateCode: a check-in needs a non-empty code.
+func ValidateCode(code string) error {
+	if code == "" {
+		return apperr.Invalid("code is required")
+	}
+	return nil
+}
+
+// Miss is the answer to a check-in that changed no ticket. found says whether the event
+// has a ticket with that code at all; status is that ticket's current status.
+func Miss(status string, found bool) error {
+	switch {
+	case !found:
+		return apperr.NotFoundf("ticket")
+	case status == orders.TicketVoid:
+		return apperr.New(apperr.TicketVoid, "ticket is void")
+	default:
+		return apperr.New(apperr.AlreadyCheckedIn, "ticket is already checked in")
+	}
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// SearchPattern turns ?q= into an ILIKE pattern (used with ESCAPE '\') that matches q as a
+// substring, with %, _ and \ matched literally (T4).
+func SearchPattern(q string) string { return "%" + likeEscaper.Replace(q) + "%" }
