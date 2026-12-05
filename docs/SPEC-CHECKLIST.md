@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 1:43 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 1:50 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -149,6 +149,54 @@ Full text: `docs/ADDENDUM-A.md`. Released to us at 1:00 PM. Hidden tests: `hidde
 | TA26 | A lead whose membership is removed keeps their webhooks, which receive nothing until they lead again | T3 | 12, 13 | green on main 7c21cef (Wren, 1:42) |
 | TA27 | When a staff member leaves their last team they see every event again | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
 | TA28 | New codes: 400 `team_too_deep`, `team_cycle`; 409 `team_not_empty`, `already_member` | T1 | 12 | green on main 7c21cef (Wren, 1:42) |
+
+## Addendum B: promo codes, fees and tax, seats, transfers
+Full text: `docs/ADDENDUM-B.md`. Released to us at 1:45 PM. Hidden tests: `hidden-tests/test_14_promo.py`, `test_15_fees_tax.py`, `test_16_seats.py`, `test_17_transfers.py`.
+
+| # | Rule | Piece | Test | State |
+|---|---|---|---|---|
+| TB1 | `POST /promo-codes` owner, staff: `201 {promo_code}`; `code` 4 to 32 letters, digits, hyphens, returned upper case, unique in the event without case, else `409 promo_code_taken` | B2 | 14 | - |
+| TB2 | `discount_type` `percent` or `amount`; `discount_value` integer, 1 to 100 for percent, at least 1 for amount; `max_redemptions` optional integer of at least 1, null unlimited; `active` defaults true | B2 | 14 | - |
+| TB3 | `ticket_type_ids` optional list of this event's ticket types; omitted or empty means all; another event's ticket type 400 | B2 | 14 | - |
+| TB4 | `starts_at`, `ends_at` optional UTC; `ends_at` after `starts_at`. Responses include `id`, `redemptions`, `created_at` | B2 | 14 | - |
+| TB5 | `GET /promo-codes` paginated; `PATCH` changes only `max_redemptions`, `ends_at`, `active`, any other field 400; lowering below `redemptions` is `409 max_redemptions_below_used`; no delete | B2 | 14 | - |
+| TB6 | Order create takes an optional `promo_code`. Unknown for this event, inactive, outside its window, or applying to no ticket type in the order: `400 invalid_promo_code`, the same message for all four | B2 | 14 | - |
+| TB7 | Reached `max_redemptions`: `409 promo_code_exhausted`. Same user again while their first order is pending or was paid: `409 promo_code_already_used` | B2 | 14 | - |
+| TB8 | One redemption per order, counted from creation; released when the order expires or is cancelled before payment; a refund never releases it | B2 | 14 (fast) | - |
+| TB9 | `max_redemptions` never exceeded and no user redeems twice when many orders arrive at once | B2 | 14 | - |
+| TB10 | The promo code is part of the idempotency body: same key with a different code, or a code where there was none, is `409 idempotency_conflict`; a replay is not another redemption | B2 | 14 | - |
+| TB11 | Waitlist promotions never use promo codes | B2 | 14 | - |
+| TB12 | Promo routes follow addendum A: 404 for staff in teams on events they do not cover | B2 | 14 | - |
+| TB13 | Ticket type `fee_cents` 0 to 100,000,000, default 0, on create and PATCH; event `tax_rate_bps` 0 to 2,500, default 0, on create and PATCH; both on public responses | B1 | 15 | - |
+| TB14 | Each ticket stores `price_paid_cents` (price minus promo discount), `fee_cents`, `tax_cents` = (price paid + fee) x bps / 10,000 rounded to the nearest cent, halves up | B1 | 15 | - |
+| TB15 | Promo discount per ticket: `floor(price x value / 100)` for percent, `min(value, price)` for amount, only on eligible ticket types, never on fees | B1, B2 | 14, 15 | - |
+| TB16 | Orders return `subtotal_cents`, `discount_cents`, `fees_cents`, `tax_cents`, `total_cents` (= subtotal - discount + fees + tax), each the sum over tickets | B1 | 15 | - |
+| TB17 | An order is free only when its total is 0; price 0 with a fee is not free | B1 | 15 | - |
+| TB18 | Changing a price, a fee or the tax rate never changes existing orders | B1 | 15 | - |
+| TB19 | CSV import tickets cost nothing: price, fee and tax all 0 | B1 | 15 | - |
+| TB20 | A refund returns price paid + tax per ticket, never the fee. Event cancel returns price paid + fee + tax. Each void ticket records `refunded_cents`; a refund's `amount_cents` is their sum | B1 | 15 | - |
+| TB21 | Ledger: a `payment` entry is the order total; `summary` gains `fees_cents` and `tax_cents` (charged and not refunded, D28); `refunded_cents` is the sum over void tickets | B1 | 15 | - |
+| TB22 | Seated ticket type: created with `seats` (1 to 5,000 labels of 1 to 10 letters, digits, hyphens, unique without case) instead of `quantity`; both or neither 400; `quantity` is the count; `seated` on every ticket type response; `remaining` is the available seats | B3 | 16 | - |
+| TB23 | PATCH with `seats` or `quantity` on a seated type is 400 | B3 | 16 | - |
+| TB24 | `GET /events/{id}/ticket-types/{ttId}/seats`: anyone, published events, paginated `{label, status}` in creation order; status `available`, `held`, `sold`; freed seats are available again | B3 | 16 | - |
+| TB25 | An order line for a seated type sends `seats`; `quantity` on a seated type, `seats` on an unseated one, an unknown label or the same seat twice is `400 validation_error`; `max_per_order` counts seats | B3 | 16 | - |
+| TB26 | Any requested seat not available: nothing held, `409 seat_unavailable` | B3 | 16 | - |
+| TB27 | Seat order in a line does not make an idempotency body different | B3 | 16 | - |
+| TB28 | Tickets carry `seat` (null when unseated); check-in, attendee lists and CSV exports show it; the export has a `seat` column after `ticket_type` | B3 | 16 | - |
+| TB29 | A seat is never held or sold twice; overlapping orders at once each get a normal answer | B3 | 16 | - |
+| TB30 | Waitlist on a seated type: a freed seat goes to the first in line as a pending order for that seat | B3 | 16 (fast) | - |
+| TB31 | CSV import rows for a seated ticket type are invalid and reported in `errors` | B3 | 16 | - |
+| TB32 | `GET /api/tickets/{id}` and `POST /api/tickets/{id}/transfer`: the current holder only (email match without case); anyone else 404, the buyer included once it has moved on | B4 | 17 | - |
+| TB33 | Only a valid ticket transfers: void `409 ticket_void`, checked in `409 ticket_checked_in`; event not published or already started `409 transfer_closed` | B4 | 17 | - |
+| TB34 | `to_email` must be a valid email and not the holder's own, else 400; the recipient needs no account | B4 | 17 | - |
+| TB35 | At most 3 transfers; the fourth is `409 transfer_limit_reached` | B4 | 17 | - |
+| TB36 | A transfer sets `holder_email`, issues a new `code`, adds 1 to `transfer_count`; id, order, seat and cost stay; the old code is 404 at check-in at once | B4 | 17 | - |
+| TB37 | The new holder sees the ticket in `/me/tickets`; the previous holder does not | B4 | 17 | - |
+| TB38 | `ticket.transferred` webhook: the ticket without its code, plus `from_email` and `to_email`; accepted as a webhook event type | B4 | 17 (fast) | - |
+| TB39 | The buyer's order views show every ticket, without `code` for tickets someone else holds, with `holder_email`; owners and staff still see codes; attendee lists and exports show the current holder | B4 | 17 | - |
+| TB40 | Races: transfer against check-in, refund and another transfer each have exactly one winner | B4 | 17 | - |
+| TB41 | A transferred ticket that is refunded is void for its new holder; the refund goes to the buyer | B4 | 17 | - |
+| TB42 | New codes: 400 `invalid_promo_code`; 409 `promo_code_taken`, `promo_code_exhausted`, `promo_code_already_used`, `max_redemptions_below_used`, `seat_unavailable`, `transfer_closed`, `transfer_limit_reached` | B1 to B4 | 14 to 17 | - |
 
 ## Non-functional
 | # | Rule | Piece | Test | State |
