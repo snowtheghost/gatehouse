@@ -40,7 +40,7 @@ func (s *Service) Join(ctx context.Context, userID, eventID, ttID string) (int, 
 		// The ticket type's row lock serialises joins with each other and with Release, so
 		// entries are numbered in commit order and the position given here is exact. The
 		// event is read after the lock, so a cancel that committed first is seen.
-		locked, err := s.events.LockTicketTypes(ctx, tx, []string{ttID})
+		locked, err := s.events.LockTicketTypes(ctx, tx, eventID, []string{ttID})
 		if err != nil {
 			return err
 		}

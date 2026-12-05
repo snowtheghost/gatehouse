@@ -247,7 +247,7 @@ func (s *Service) PatchTicketType(ctx context.Context, orgID, eventID, ttID stri
 		if err != nil {
 			return err
 		}
-		locked, err := s.LockTicketTypes(ctx, tx, []string{ttID})
+		locked, err := s.LockTicketTypes(ctx, tx, e.ID, []string{ttID})
 		if err != nil {
 			return err
 		}
