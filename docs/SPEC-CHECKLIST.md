@@ -4,7 +4,7 @@ Every rule in `docs/SPEC.md`, the piece that builds it, the hidden test file tha
 
 Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 events, 05 orders, 06 refunds/ledger/waitlist/cancel, 07 check-in/attendees/CSV/covers, 08 webhooks, 09 concurrency).
 
-States (updated 12:31 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
+States (updated 12:46 PM by Wren, from runs against main): `green` means every clause of the rule was checked against the running app and passed; `part` says what was checked and what was not; `-` means not built or not checked yet.
 
 ## Runtime contract
 | # | Rule | Piece | Test | State |
@@ -14,10 +14,10 @@ States (updated 12:31 PM by Wren, from runs against main): `green` means every c
 | C3 | Data survives `docker compose restart`; `down -v` resets | 1 | deploy | green: checked 12:20 on a copy of main. After `docker compose restart` a paid order, its tickets, a pending order, a token, a cursor and an idempotency key all still worked; after `down -v` and `up` everything was gone |
 | C4 | Env defaults in `docker-compose.yml`: `ORDER_HOLD_SECONDS=600`, `WEBHOOK_RETRY_BASE_SECONDS=2`, `WEBHOOK_ALLOWED_HOSTS=` | 1 | deploy | green |
 | C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | green |
-| C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | part: holds on every route that exists (audits 1 and 2); pay, cancel and refund routes not built |
-| C7 | Cross-tenant access is always 404 | 1, all | 03, 04, 06, 08 | part: 404 on every route that exists (audits, test 03, Airy's probes); money routes not built |
+| C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | green on every route (audits 1 to 5) |
+| C7 | Cross-tenant access is always 404 | 1, all | 03, 04, 06, 08 | green on every route (audits 1 to 5, test 03, test 11, Airy's and Jan's probes) |
 | C8 | Pagination: default 50, max 100, over 100 treated as 100, under 1 is 400, unknown cursor is 400, `{items,next_cursor}`, oldest first | 1 | 01 | green |
-| C9 | Money in integer cents; timestamps UTC ISO 8601 with `Z`; opaque unguessable ids | 1 | 04, 05 | part: cents, `Z` timestamps and ids checked on everything that exists; ledger amounts not built |
+| C9 | Money in integer cents; timestamps UTC ISO 8601 with `Z`; opaque unguessable ids | 1 | 04, 05 | green |
 | C10 | Malformed input gives 4xx, never 500 or a crash | 1 | 01 | green |
 
 ## Auth, orgs, members
@@ -44,14 +44,14 @@ States (updated 12:31 PM by Wren, from runs against main): `green` means every c
 | E3 | DST gap is `400 invalid_local_time`; DST fold resolves to the earlier time | 3 | 04 | green |
 | E4 | `ends_at` after `starts_at`, else 400 | 3 | 04 | green |
 | E5 | Publish needs a ticket type (`409 no_ticket_types`); publishing twice is 200 and changes nothing | 3 | 04 | green |
-| E6 | A cancelled event refuses edit, publish, cancel, ticket type add or edit with `409 event_cancelled` | 3, 8 | 04 | - |
+| E6 | A cancelled event refuses edit, publish, cancel, ticket type add or edit with `409 event_cancelled` | 3, 8 | 04 | green (audit 5) |
 | E7 | Public list and detail show published events only; `?org={slug}`; unknown slug is an empty list | 3 | 04 | green |
 | E8 | Ticket type bounds: price 0 to 100,000,000; quantity 1 to 1,000,000; max_per_order 1 to 1,000, default 10 | 3 | 04 | green |
 | E9 | Sales window: optional `sales_start`, `sales_end`; sales always close at event start | 3, 4 | 05 | part: before `sales_start` and after `sales_end` checked; closing at event start not checked |
 | E10 | `remaining` = quantity minus sold minus held | 3, 4 | 04, 05 | green |
 | E11 | Lowering quantity below sold plus held is `409 quantity_below_sold` | 3 | 04 | green |
-| E12 | Owners and staff create, edit, publish; only owners cancel (staff 403); no delete route | 3, 8 | 04 | part: create, edit, publish by owner and staff checked; owner-only cancel not built |
-| E13 | Cancel cascade: void every non-void ticket (checked-in too), refund the paid ones with ledger entries and `order.refunded`, cancel pending orders, clear the waitlist, fire `event.cancelled`; drafts and started events can be cancelled | 8 | 06, 08 | - |
+| E12 | Owners and staff create, edit, publish; only owners cancel (staff 403); no delete route | 3, 8 | 04 | green |
+| E13 | Cancel cascade: void every non-void ticket (checked-in too), refund the paid ones with ledger entries and `order.refunded`, cancel pending orders, clear the waitlist, fire `event.cancelled`; drafts and started events can be cancelled | 8 | 06, 08 | green (audit 5; `event.cancelled` and `order.refunded` delivery by test 08 on the fast instance) |
 
 ## Orders and payments
 | # | Rule | Piece | Test | State |
@@ -81,9 +81,9 @@ States (updated 12:31 PM by Wren, from runs against main): `green` means every c
 | R2 | Refunded tickets become `void`, inventory released; order becomes `refunded` or `partially_refunded` | 6 | 06 | green |
 | R3 | Ticket from another order is 400; already void is `409 already_refunded`; checked-in is `409 ticket_checked_in`; any failure refunds nothing | 6 | 06 | green |
 | R4 | Refunds are idempotent by key | 6 | 06 | green |
-| R5 | Each refund writes one `refund` ledger entry and fires `order.refunded` | 6 | 06, 08 | part: one refund entry per refund checked (audit 4); `order.refunded` delivery is checked by test 08 on the fast instance |
+| R5 | Each refund writes one `refund` ledger entry and fires `order.refunded` | 6 | 06, 08 | green (audit 4; `order.refunded` delivered in test 08 on the fast instance) |
 | L1 | Ledger: paginated, append-only, `summary {gross_cents, refunded_cents, net_cents}` covering the whole org on every page; owner only | 6 | 06 | green |
-| L2 | Gross equals every order ever paid; refunded equals every ticket voided by refund or event cancel; holds after concurrent buying and refunding | 6, 8 | 06, 09 | part: checked after refunds (audit 4, test 09 concurrent buying and refunding, Airy, Jan); the event cancel side is not built |
+| L2 | Gross equals every order ever paid; refunded equals every ticket voided by refund or event cancel; holds after concurrent buying and refunding | 6, 8 | 06, 09 | green (audit 4, audit 5, test 09 concurrent buying and refunding, Wren's cancel race at 12:43) |
 | W1 | Join needs a published, not-started event and `remaining` 0 (`409 not_sold_out`); twice is `409 already_on_waitlist` | 7 | 06 | part: all checked except an event that has started |
 | W2 | Positions from 1, first come first served, close up when someone leaves or is promoted; leaving when not on the list is 404; `GET .../waitlist/me` | 7 | 06 | green |
 | W3 | Released inventory promotes the first in line into a `pending` order for 1 ticket (or `paid` if free), removes them, fires `waitlist.promoted`; one person per unit; a failed promotion passes to the next | 7 | 06, 09 | green, except `waitlist.promoted` delivery, which is checked by test 08 on the fast instance |
@@ -114,7 +114,7 @@ States (updated 12:31 PM by Wren, from runs against main): `green` means every c
 | H6 | Asynchronous; never slows or fails the triggering request | 12 | 08 | part: a dead receiver did not slow a purchase (test 08, fast instance) |
 | H7 | Non-2xx, redirect or 5 s timeout is a failure; redirects never followed; up to 5 attempts, waiting base × 2^(attempt−1) | 12 | 08 | part: a 500 and a redirect counted as failures, the redirect was not followed, retried until 200 (test 08). The 5 s timeout, the cap of 5 attempts and the exact waits are not tested from outside |
 | H8 | Exactly one logical delivery per subscribed webhook per action, under concurrency and across a restart | 12 | 08 | part: one delivery per action seen from outside (test 08); the race and restart cases are covered by Junior's database-level tests, not from outside |
-| H9 | Events: `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled` | 5 to 9, 12 | 08 | part: `order.paid`, `ticket.checked_in`, `order.refunded`, `waitlist.promoted` delivered (test 08, 12:29); `event.cancelled` waits on piece 8 |
+| H9 | Events: `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled` | 5 to 9, 12 | 08 | green: all five delivered (test 08 on the fast instance, 12:44) |
 
 ## Non-functional
 | # | Rule | Piece | Test | State |

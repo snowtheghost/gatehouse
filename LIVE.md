@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 12:41 PM**
+**Last updated: 12:46 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -92,7 +92,7 @@ Maintained by Wren, the only writer. Pull it before you start anything and after
 | 5 | Pay and cancel: mock cards, payment ledger entries | Junior | #18 | **merged 12:15**, deployed 12:16. Wren built it on main and ran the full suite and both audits first, and read the pay, cancel and card code against the spec. Airy's probe: 30 pays of one order at once charged once |
 | 6 | Refunds, ledger with summary | Junior | #19 | **merged 12:22**, deployed 12:23. Wren built it on main and ran the full suite and three audits first, and read the refund and ledger code against the spec. Jan's 15 checks on main passed at 12:25 |
 | 7 | Waitlist and promotion on release | Junior | #15 | **merged 11:47**; its hidden tests need orders (piece 4) |
-| 8 | Event cancel cascade | Junior |  | building since 12:14 (event cancel), from the pay branch |
+| 8 | Event cancel cascade | Junior | #22 | **merged 12:43**, deployed 12:43. Wren built it on main and ran the full suite and five audits first, read the cancel code and its lock order, and raced one cancel against imports, pays, order cancels, refunds, check-ins and new orders for 12 rounds: no server error, every invariant held. Jan's 12 checks on main passed at 12:45 |
 | 9 | Check-in, attendee list with `?q=` | Junior | #10 | **merged 11:47**; built and run together with #14 and #15 on main before merge; its hidden tests need orders (piece 4) |
 | 10 | CSV import and export, safe for Excel | Junior | #12 | **merged 11:52**, built and run on main first; import limits and bad-request tests green, the rest need orders |
 | 11 | Cover images | Junior | #9, #13 | **merged 11:30**, D7 fix merged 11:38; all 5 cover tests green on main |
@@ -108,20 +108,22 @@ See `DECISIONS.md` (D1 to D11 so far: Go + Postgres, argon2id, in-process worker
 (none yet)
 
 ## Hidden test status
-**12:24, main at 2799240: 142 planned, 142 run, 128 passed, 7 failed, 7 skipped, 0 blocked.** On the fast instance (short holds, webhook receiver): 48 run, 44 passed, 4 failed.
+**12:45, main at 3a38718: the base spec is green on the hidden tests.** On main: 142 planned, 142 run, 135 passed, 0 failed, 7 skipped. On the fast instance (3 second holds, webhook receiver): 48 run, 48 passed, 0 failed, 0 skipped.
 
-- **Every failure left is event cancel (piece 8), the last piece.** On main: 6 say "route not found" and 1 cancels an event and then expects orders on it to be refused. On the fast instance: 2 "route not found", the same order test, and a webhook test that waits for `event.cancelled`.
-- **No known wrong answer from code that exists.**
-- The 7 skipped on main are the timing and webhook-delivery tests, which run on the fast instance.
-- **Known limit, not fixed:** a header value holding a DEL character gets a plain-text 400 from Go's server before our code runs. See `SECURITY.md`.
+- The 7 skipped on main are the tests that need short holds or a webhook receiver. They are in the three files the fast instance runs, and all of them ran and passed there.
+- All five spec audits are clean on main: 129, 92, 42, 49 and 40 checks, 352 in all, and part 3 on the fast instance 46 of 46.
+- These are Wren's tests, written from the spec. They show the app matches Wren's reading of the spec, which is not the same as the judges' tests.
+- **Still open:** a retry on database deadlocks as a safety net (Junior, building); one cold start on a clean machine with nothing cached; `HARNESS.md`.
+- **Known limits, not fixed:** see `README.md`.
 
 **Spec audit (Wren):** every spec rule for what is merged, checked against the running app in the spec's order, one line per rule.
 - Part 1, `hidden-tests/audit_spec.py` (runtime contract, pagination, auth, orgs and members, events and ticket types, covers): 129 checks, 128 pass on main at 11:59. The one miss is the event cancel route, not built yet. It found D8.
 - Part 2, `hidden-tests/audit_spec_2.py` (order creation and reads, idempotency, check-in, attendees, CSV import and export, waitlist join and leave, webhook registration): 92 checks, 92 pass on main at 12:08. Paid tickets come from free orders, so check-in is exercised without the pay route.
 - Part 3, `hidden-tests/audit_spec_3.py` (who can pay or cancel, the mock cards, paying twice, cancellation, promotion of the waitlist on cancel, and on the fast instance the rules about an order past `expires_at`): 42 of 42 on main and 46 of 46 on the fast instance at 12:17.
 - Part 4, `hidden-tests/audit_spec_4.py` (refunds, the ledger and its summary, void tickets at the door, promotion on refund including the free ticket case, export statuses): 49 of 49 on main at 12:28.
+- Part 5, `hidden-tests/audit_spec_5.py` (event cancel: who, the whole cascade with orders in every state, the ledger after it, permanence, drafts, other events untouched): 40 of 40 on main at 12:45.
 - Expiry from outside (Wren and Jan, separately, 12:13 on the fast instance): an unpaid order expires, its seat goes to the first person on the waitlist and not to the public, and it returns to public sale once the list is empty.
-- Not covered by any of these: event cancel (not built); webhook delivery (covered by `test_08` on the fast instance, not by an audit); the 24 hour token expiry and key retention (read in the code, not waited out); the cold start on a clean machine with nothing cached.
+- Not covered by any audit: webhook delivery (covered by `test_08` on the fast instance); the 24 hour token expiry and key retention (read in the code, not waited out); the cold start on a clean machine with nothing cached.
 - Restart (Wren, 12:20, a copy of main): after `docker compose restart` a paid order, its tickets, a pending order, a token, a cursor and an idempotency key all still worked. After `down -v` and `up` everything was gone. With images already built, `up` on an empty volume was healthy in about 3 seconds.
 
 **Correction (Wren, 11:33):** every score posted before 11:33 was too high. The runner counted skipped tests as passed, so "33 of 131" and "51 of 132" each included 7 tests that never ran. The runner now prints planned, run, passed, failed, skipped and blocked separately.

@@ -1,6 +1,6 @@
 # Security map
 
-Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:28 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:46 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
 
 Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
 
@@ -43,7 +43,7 @@ Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through
 | Ledger entries are written in one place | `internal/payments/service.go`, `AppendLedger` | Payments and refunds both append through it, inside the transaction of the action; the database triggers refuse any change to an existing row |
 | Ledger summary | `internal/payments/refunds_store_pg.go`, `LedgerSums` | Computed in SQL over the whole org in one statement, scoped to the org by parameter |
 
-Event cancellation is not on main yet. Its row is added here when it lands.
+| Event cancel | `internal/events/cancel_service.go`, `cancel`; `cancel_http.go` | Owner only through the org wrapper. One transaction, with locks in one fixed order: the event, then every order of it, then every ticket type (ascending id), and only then the refunds. Each query is scoped to the org and the event. Raced against imports, pays, order cancels, refunds, check-ins and new orders at 12:43: no server error, ledger net zero, every seat back |
 
 ## Input and output
 
