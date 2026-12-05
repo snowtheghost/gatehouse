@@ -73,6 +73,7 @@ func run() error {
 	ordersSvc := orders.NewService(pool, orders.PG{}, cfg.OrderHold)
 	webhooksSvc := webhooks.NewService(pool, webhooks.PG{})
 	waitlistSvc := waitlist.NewService(pool, waitlist.PG{}, eventsSvc, ordersSvc, webhooksSvc)
+	mediaSvc := media.NewService(pool, media.PG{}, eventsSvc)
 
 	// Routes.
 	p := httpx.NewPipeline(identity.Authenticator{Svc: identitySvc}, orgsSvc, httpx.NewCursors(cursorSecret))
@@ -86,7 +87,7 @@ func run() error {
 	waitlist.Register(mux, p, waitlistSvc)
 	checkin.Register(mux, p)
 	attendees.Register(mux, p)
-	media.Register(mux, p)
+	media.Register(mux, p, mediaSvc)
 	webhooks.Register(mux, p, webhooksSvc)
 	mux.Handle("/", httpx.NotFoundHandler())
 
