@@ -5,7 +5,7 @@ Every expected number is worked out here from the addendum's formulas, per ticke
 """
 import unittest
 import uuid
-from gh import Case, call, register, make_org, make_event, make_tt, publish, order, items_of, multipart, GOOD_CARD
+from gh import Case, call, register, make_org, add_member, make_event, make_tt, publish, order, items_of, email, multipart, GOOD_CARD
 
 
 def tax(amount, bps):
@@ -309,6 +309,36 @@ class RefundsAndCancel(Case):
         self.assertEqual(s["refunded_cents"], 1156 + 1356 + 1356)             # the sum of refunded_cents over every void ticket
         self.assertEqual(s["net_cents"], 200)                                  # the one fee an ordinary refund kept
         self.assertEqual((s["fees_cents"], s["tax_cents"]), (200, 0))
+
+    def test_a_leads_summary_is_their_slice(self):
+        """Addendum A's ledger slice with addendum B's two new sums (D28)."""
+        _, otok = register()
+        org = make_org(otok)
+        team = call("POST", "/api/orgs/%s/teams" % org["id"], otok, {"name": "Music"}).json["team"]
+        mail = email()
+        lead, ltok = register(mail=mail)
+        add_member(otok, org["id"], mail, "staff")
+        self.ok(call("POST", "/api/orgs/%s/teams/%s/members" % (org["id"], team["id"]), otok, {"user_id": lead["id"], "role": "lead"}), 201)
+        _, btok = register()
+        worlds = []
+        for team_id, price, fee in ((team["id"], 1000, 200), (None, 5000, 700)):
+            kw = {"team_id": team_id} if team_id else {}
+            ev = make_event(otok, org["id"], tax_rate_bps=1000, **kw)
+            t = make_tt(otok, org["id"], ev["id"], price_cents=price, fee_cents=fee, quantity=10)
+            publish(otok, org["id"], ev["id"])
+            w = {"otok": otok, "org": org, "event": ev, "tt": t}
+            w["order"], w["tickets"] = buy(btok, w, 2)
+            worlds.append(w)
+        led_w, other_w = worlds   # per ticket: 1000 + 200 + 120 = 1320, and 5000 + 700 + 570 = 6270
+        path = "/api/orgs/%s/ledger" % org["id"]
+        s = self.ok(call("GET", path, ltok))["summary"]
+        self.assertEqual((s["gross_cents"], s["refunded_cents"], s["net_cents"], s["fees_cents"], s["tax_cents"]), (2640, 0, 2640, 400, 240))
+        j = self.ok(refund(led_w, led_w["order"]["id"], [led_w["tickets"][0]["id"]], tok=ltok), 201)   # the lead refunds: fee kept
+        self.assertEqual(j["refund"]["amount_cents"], 1120)
+        s = self.ok(call("GET", path, ltok))["summary"]
+        self.assertEqual((s["gross_cents"], s["refunded_cents"], s["net_cents"], s["fees_cents"], s["tax_cents"]), (2640, 1120, 1520, 400, 120))
+        s = self.ok(call("GET", path, otok))["summary"]   # the owner sees both events
+        self.assertEqual((s["gross_cents"], s["refunded_cents"], s["fees_cents"], s["tax_cents"]), (2640 + 12540, 1120, 400 + 1400, 120 + 1140))
 
     def test_cancel_with_no_fee_matches_the_base_spec(self):
         w = shop(price=700)
