@@ -24,7 +24,7 @@ type Store interface {
 	// PublishedEvents lists published events, of one org when orgSlug is not nil.
 	PublishedEvents(ctx context.Context, q db.Q, orgSlug *string, after int64, limit int) ([]Event, error)
 	PublishedEvent(ctx context.Context, q db.Q, eventID string) (Event, error) // errNoRows
-	HasTicketTypes(ctx context.Context, q db.Q, eventID string) (bool, error)
+	HasTicketTypes(ctx context.Context, q db.Q, eventID string) (bool, error) // eventID came from LockEvent (org-scoped)
 	// TicketTypesOf returns the ticket types of the given (already scoped) events, oldest first.
 	TicketTypesOf(ctx context.Context, q db.Q, eventIDs []string) ([]TicketType, error)
 	InsertTicketType(ctx context.Context, q db.Q, orgID string, t TicketType) (TicketType, error) // errNoRows
