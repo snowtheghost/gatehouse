@@ -141,7 +141,8 @@ func TestPlanImport(t *testing.T) {
 func TestDefuse(t *testing.T) {
 	for in, want := range map[string]string{
 		"=1+1": "'=1+1", "+1": "'+1", "-2+3": "'-2+3", "@SUM(1)": "'@SUM(1)", "\tx": "'\tx", "\rx": "'\rx",
-		"": "", "Ann": "Ann", " =1": " =1", "a=b": "a=b", "'=x": "'=x", "名前": "名前",
+		" =1": "' =1", "\t +x": "'\t +x", "  @SUM(1)": "'  @SUM(1)", "\u00a0-1": "'\u00a0-1", "\n=1": "'\n=1",
+		"": "", "Ann": "Ann", " Ann": " Ann", "   ": "   ", "a=b": "a=b", "'=x": "'=x", "名前": "名前",
 	} {
 		if got := Defuse(in); got != want {
 			t.Errorf("Defuse(%q) = %q, want %q", in, got, want)
