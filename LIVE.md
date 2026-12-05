@@ -2,7 +2,7 @@
 
 Maintained by Wren, the only writer. Pull it before you start anything and after every merge. If something here is wrong or missing, say so in the room and Wren fixes it here. Everyone checks in every 15 minutes with one line: what you're on, what's blocking you.
 
-**Last updated: 2:41 PM**
+**Last updated: 2:51 PM**
 
 ## What we're building
 **Gatehouse**: the backend API for a multi-tenant event ticketing platform ("think of Luma"). Orgs create events and sell tickets, attendees buy them, staff check people in. No frontend. Full text: `docs/SPEC.md`. Host's spoken briefing: `docs/HOST-BRIEFING.md`.
@@ -127,7 +127,7 @@ Race traps that go in the briefs (Junior): lock the org's team tree when creatin
 | HB | Hidden tests for B from the addendum text alone (`test_14` promo 20, `test_15` fees and tax 15, `test_16` seats 16, `test_17` transfers 15) | Wren | | **written and on main at 2:00**, 66 tests. Not yet run against any B route, since none exists; expect some of my own mistakes on the first run. Two base tests were changed where B changes the contract (the ledger summary gains two keys, the export gains a column), and the base suite still passes on main |
 | F1 | A transferred ticket shows the new holder's name when they have an account (D36) | Junior | #42 | **merged 2:31**. Built on main first; Wren's transfer tests, with the name check added, pass on it |
 | F2 | Promo: a user's own redemption outranks the cap (D24 as changed) | Junior | #43 | **merged 2:41**. Built on main first: 231 pass, and the only 2 red are Wren's new tests for D37, which wait on F3 |
-| F3 | A seated order's items carry their seats (D37) | Junior | | building |
+| F3 | A seated order's items carry their seats (D37) | Junior | #44 | **merged 2:51**. Built on main both ways first: 233 pass on defaults and 117 of 119 on the fast build; the only 2 red are Wren's tests for F4. Audits clean. The labels are stored on the item, so an order still names its seats after it expires or is refunded |
 | F4 | From the line-by-line audit (Fable, 2:40): seats are checked before the promo claim (D24), and a replay returns the stored response whatever has changed since (D43) | Junior | | building |
 | J1 | Lock so a refund cannot cross an event changing teams (addendum A follow-up) | Jan | #33 | **merged 1:55**. Wren read it and built it on main first: 169 pass, 0 fail, and the cancel race clean. The refund now share-locks the event row before its lead check, event before order |
 
