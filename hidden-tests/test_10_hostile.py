@@ -165,9 +165,26 @@ class HostileDomain(Case):
             r = call("POST", p, tok, raw=raw, headers={"Content-Type": "application/json", "Idempotency-Key": uniq("k")})
             no_5xx(self, r)
             self.assertGreaterEqual(r.status, 400, (raw[:60], r))
-        for key in ("", " ", "k\tk", "caf\u00e9".encode().decode("latin-1"), "k" * 256, "k\x7f"):
+        for key in ("", " ", "k\tk", "caf\u00e9".encode().decode("latin-1"), "k" * 256):
             r = call("POST", p, tok, body={"items": [{"ticket_type_id": w["tt"]["id"], "quantity": 1}]}, headers={"Idempotency-Key": key})
-            self.assertEqual(r.status, 400, (key, r))
+            self.err(r, 400, "validation_error")
+        self.assertEqual(call("GET", "/api/events/%s" % w["event"]["id"]).json["ticket_types"][0]["remaining"], 10)
+
+    def test_del_character_in_a_header_is_refused(self):
+        # Known limit (SECURITY.md): Go's HTTP server refuses a header value holding DEL (0x7f) itself, with a
+        # plain-text 400, and closes the connection without reading the body, so a client can see a reset
+        # instead. The status is right; the body is not in the spec's error format. This test checks only that
+        # the request is refused and nothing is created. It used to sit in test_order_bodies, where the reset
+        # made that test fail about one run in six (Wren, 12:04).
+        w = world()
+        _, tok = register()
+        p = "/api/events/%s/orders" % w["event"]["id"]
+        for _ in range(5):
+            try:
+                r = call("POST", p, tok, body={"items": [{"ticket_type_id": w["tt"]["id"], "quantity": 1}]}, headers={"Idempotency-Key": "k\x7f"})
+            except (ConnectionError, OSError):
+                continue
+            self.assertEqual(r.status, 400, r)
         self.assertEqual(call("GET", "/api/events/%s" % w["event"]["id"]).json["ticket_types"][0]["remaining"], 10)
 
     def test_ids_are_not_sequential_or_guessable(self):
