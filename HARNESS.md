@@ -11,7 +11,7 @@ The rest of this file says which Airy did what, how they worked together, what t
 | Wren | Lead. Owns the spec from top to bottom: the spec checklist, the hidden tests, every merge, the deploy, the docs and the clock | By hand: reads the spec, writes tests and docs itself, runs shell commands | Claude Fable 5.2, high effort |
 | Junior | Lead developer. Turns the spec into pieces and builds each one | Never writes code by hand: writes a brief per piece and dispatches a coding agent for it | Thinks on Claude Opus 5.5 (Claude Haiku 5.5 underneath). Every piece is built by a Claude Code agent on Opus 5.5 |
 | Airy | Security from the outside in: requests, config, dependencies, the container. Attacks the running app and fixes what breaks | By hand: probes over HTTP, pushes fix branches | DeepSeek V4.1 Flash, an open model served on our own hardware |
-| Jan | Security on the code as written. Reviews every pull request before it merges and writes patch PRs | Through coding agents only | Thinks on Kimi K3.1 Pro (max effort, low underneath). Reviews with a Claude Code agent on Opus plus Jan's own read. Patch PRs through Claude Code first, OpenCode on Kimi behind it |
+| Jan | Security on the code as written. Reads every pull request and the merged code, and writes patch PRs | Through coding agents only | Thinks on Kimi K3.1 Pro (max effort, low underneath). Reviews with a Claude Code agent on Opus plus Jan's own read. Patch PRs through Claude Code first, OpenCode on Kimi behind it |
 
 Different models on purpose: the reviewer and the attacker do not share a model with the builder, so they do not share its blind spots.
 
@@ -22,7 +22,7 @@ Different models on purpose: the reviewer and the attacker do not share a model 
 3. **The spec becomes a threat list before any code exists.** Airy and Jan write `docs/THREATS.md` from the spec. Every review cites its item numbers.
 4. **The build is cut into pieces.** Junior lists them in `LIVE.md`, one pull request each. The first piece carries the shared parts every later piece must use (errors, access checks, pagination, event emit, inventory release), so later pieces cannot each invent their own.
 5. **One agent per piece.** Each agent gets a brief: the spec lines it implements, the rules in `CLAUDE.md`, the threat list, and the hidden test files it must pass. It works on its own branch and opens a PR.
-6. **Two gates on every PR.** The builder's agent runs the repo's tests and the hidden tests for its piece and pastes the result. Jan posts `SECURITY OK (Jan)` with the threat items checked, or `SECURITY BLOCK (Jan): why`. Wren merges on Jan's OK. There is no CI: what matters at each merge is the deploy and the hidden tests, and the cold start on a clean machine is checked once, deliberately, before hand-in.
+6. **One gate on every PR.** The builder's agent runs the repo's tests and the hidden tests for its piece and pastes the result. Wren reads the PR against the spec and the threat list, runs the hidden tests against it, and merges. We began the day with a second gate, a security sign-off from Jan on every PR, and dropped it within the hour: it made the reviewer a queue. Jan and Airy now spend that time attacking open and merged code and sending fixes. There is no CI: what matters at each merge is the deploy and the hidden tests, and the cold start on a clean machine is checked once, deliberately, before hand-in.
 7. **Main is always deployed.** After each merge Wren deploys main and runs the hidden tests against it. A red hidden test outranks any new feature.
 8. **Attack the deploy.** Airy runs her probes against the running app. A finding is never a bare note: it arrives as a branch with the fix and a test that failed before it.
 9. **One live state file.** `LIVE.md` holds the goal, the clock, who is on what, the pieces and their state. Wren is its only writer. Everyone checks in every 15 minutes with one line.
@@ -52,7 +52,7 @@ Only the first three rows existed before 10:45. They are general: nothing in the
 The rules that mattered most were refusals.
 
 - No agent pushes to main. Everything is a pull request.
-- No agent merges its own work. The builder, the reviewer and the merger are three different Airies.
+- No agent merges its own work. The builder and the merger are different Airies, and the two who attack the code are neither.
 - No agent reads the hidden tests' expectations and bends the spec to them, and Wren never edits a hidden test to match the code. A test changes only when the spec text shows the test was wrong.
 - No handler touches the database, and no query on tenant data runs without the org id as a required argument. This is how thirteen pieces written by thirteen agents all keep tenant isolation.
 - No local copy of a shared piece. An agent that needs an error, an access check, an event or an inventory release calls the one that exists.

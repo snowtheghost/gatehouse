@@ -14,7 +14,7 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 | C5 | Every non-2xx body is `{"error":{"code","message"}}` with the spec's exact codes; any other 400 is `validation_error` | 1 | all | green |
 | C6 | Error precedence 401, 404, 403, 400, 409 | 1 | 01, 03, 05 | - |
 | C7 | Cross-tenant access is always 404 | 1, all | 03, 04, 06, 08 | - |
-| C8 | Pagination: default 50, max 100, over 100 treated as 100, under 1 is 400, unknown cursor is 400, `{items,next_cursor}`, oldest first | 1 | 01 | - |
+| C8 | Pagination: default 50, max 100, over 100 treated as 100, under 1 is 400, unknown cursor is 400, `{items,next_cursor}`, oldest first | 1 | 01 | green |
 | C9 | Money in integer cents; timestamps UTC ISO 8601 with `Z`; opaque unguessable ids | 1 | 04, 05 | - |
 | C10 | Malformed input gives 4xx, never 500 or a crash | 1 | 01 | green |
 
@@ -28,11 +28,11 @@ Hidden test files live in `hidden-tests/` (01 contract, 02 auth, 03 orgs, 04 eve
 | A5 | Tokens expire after 24 h; a logged-out token is rejected | 1 | 02 | green |
 | A6 | More than 10 failed logins per email in 60 s gives `429 rate_limited`, even with the right password | 1 | 02 | green |
 | A7 | User objects never include hashes or tokens | 1 | 02 | green |
-| O1 | Create org `201 {org}`, creator becomes owner; list my orgs with my `role`; get org | 2 | 03 | - |
-| O2 | Slug: lowercase letters, digits, hyphens, 3 to 40, unique (`409 slug_taken`) | 2 | 03 | - |
-| O3 | Members list (any member); add, change role, remove (owner only; staff get 403; non-members 404) | 2 | 03 | - |
-| O4 | Add needs an existing user (404); already a member is `409 already_member`; PATCH/DELETE of a non-member is 404 | 2 | 03 | - |
-| O5 | Always at least one owner: `409 last_owner`, also when two owners demote each other at once | 2 | 03 | - |
+| O1 | Create org `201 {org}`, creator becomes owner; list my orgs with my `role`; get org | 2 | 03 | green |
+| O2 | Slug: lowercase letters, digits, hyphens, 3 to 40, unique (`409 slug_taken`) | 2 | 03 | green |
+| O3 | Members list (any member); add, change role, remove (owner only; staff get 403; non-members 404) | 2 | 03 | green |
+| O4 | Add needs an existing user (404); already a member is `409 already_member`; PATCH/DELETE of a non-member is 404 | 2 | 03 | green |
+| O5 | Always at least one owner: `409 last_owner`, also when two owners demote each other at once | 2 | 03 | green |
 
 ## Events and ticket types
 | # | Rule | Piece | Test | State |

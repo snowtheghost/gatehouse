@@ -12,7 +12,7 @@ This repo is built live at the Antler x Medina Harness Hackathon (5 Dec 2026) by
 ## Rules
 1. `docker compose up` on main must always start the app. A PR that breaks it is not merged.
 2. Everything lands by PR. Nobody pushes to main.
-3. No PR merges without Jan's security line on it: a comment starting `SECURITY OK (Jan)` or `SECURITY BLOCK (Jan): <why>`.
+3. One gate: Wren reviews and merges every PR. Jan and Airy attack open and merged code and send fixes as PRs; a problem they raise in the room holds the PR.
 4. Match the spec exactly: names, paths, status codes, field names. The judges' tests are hidden, so the spec text is the contract. Quote the spec line in the PR.
 5. Every requirement gets a test before or with its code. A spec change shows up as red tests first.
 6. Small PRs. One requirement or one fix each. Say in one line what it does and how to check it.
