@@ -337,6 +337,7 @@ func TestOrderNoOversellUnderConcurrency(t *testing.T) {
 			t.Fatalf("request %d: %d %s", i, r.Status, r.Body)
 		}
 	}
+	t.Logf("50 buyers for 10 tickets: %d created, %d sold_out", created, n-created)
 	if created != 10 {
 		t.Fatalf("%d orders created for 10 tickets", created)
 	}
@@ -405,7 +406,9 @@ func TestOrderSameKeyConcurrency(t *testing.T) {
 			t.Fatalf("request %d: %v %d %s", i, errs[i], r.Status, r.Body)
 		}
 	}
-	if mine := items(t, do(t, "GET", base+"/api/me/orders", btok, nil)); len(mine) != 1 {
+	mine := items(t, do(t, "GET", base+"/api/me/orders", btok, nil))
+	t.Logf("50 requests with one key: all 201 with identical bodies, %d order(s)", len(mine))
+	if len(mine) != 1 {
 		t.Fatalf("%d orders", len(mine))
 	}
 	if rem := ordRemaining(t, base, w.eventID, w.ttID); rem != 48 {
