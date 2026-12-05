@@ -69,7 +69,7 @@ func TestP10ImportOverRemainingCreatesNothing(t *testing.T) {
 		w := p10NewWorld(t, base, 2)
 		r := p10Upload(t, w.importURL(), w.tok, []byte(p10Header+
 			"p1@example.com,P,General\nbad,P,General\np2@example.com,P,General\np3@example.com,P,General\n"))
-		p10ExpectErr(t, r, 409, "sold_out")
+		expectErr(t, r, 409, "sold_out")
 		if c := p10Counts(t, w); c != "0 0 0" {
 			t.Fatalf("tickets sold held = %q after a refused import", c)
 		}
@@ -80,7 +80,7 @@ func TestP10ImportOverRemainingCreatesNothing(t *testing.T) {
 		vip := p10AddTicketType(t, w, "VIP", 1)
 		r := p10Upload(t, w.importURL(), w.tok, []byte(p10Header+
 			"p1@example.com,P,General\np2@example.com,P,VIP\np3@example.com,P,General\np4@example.com,P,VIP\n"))
-		p10ExpectErr(t, r, 409, "sold_out")
+		expectErr(t, r, 409, "sold_out")
 		if c := p10Counts(t, w); c != "0 0 0" {
 			t.Fatalf("General: tickets sold held = %q after a refused import", c)
 		}
@@ -92,14 +92,14 @@ func TestP10ImportOverRemainingCreatesNothing(t *testing.T) {
 	t.Run("held units count against remaining", func(t *testing.T) {
 		w := p10NewWorld(t, base, 3)
 		p10SQL(t, "UPDATE ticket_types SET held = 2 WHERE id = '"+w.ttID+"';")
-		p10ExpectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(p10Header+"p1@example.com,P,General\np2@example.com,P,General\n")), 409, "sold_out")
+		expectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(p10Header+"p1@example.com,P,General\np2@example.com,P,General\n")), 409, "sold_out")
 		if res := p10Import(t, w, p10Header+"p1@example.com,P,General\n"); res.Imported != 1 {
 			t.Fatalf("imported %d", res.Imported)
 		}
 		if c := p10Counts(t, w); c != "1 1 2" {
 			t.Fatalf("tickets sold held = %q, want 1 1 2", c)
 		}
-		p10ExpectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(p10Header+"p3@example.com,P,General\n")), 409, "sold_out")
+		expectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(p10Header+"p3@example.com,P,General\n")), 409, "sold_out")
 	})
 
 	t.Run("exactly remaining fits", func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestP10ImportLimits(t *testing.T) {
 
 	t.Run("1001 rows", func(t *testing.T) {
 		w := p10NewWorld(t, base, 5000)
-		p10ExpectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(rows(1001))), 413, "payload_too_large")
+		expectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(rows(1001))), 413, "payload_too_large")
 		if c := p10Counts(t, w); c != "0 0 0" {
 			t.Fatalf("tickets sold held = %q", c)
 		}
@@ -155,7 +155,7 @@ func TestP10ImportLimits(t *testing.T) {
 	})
 	t.Run("1 MB plus one byte", func(t *testing.T) {
 		w := p10NewWorld(t, base, 5)
-		p10ExpectErr(t, p10Upload(t, w.importURL(), w.tok, sized(1<<20+1)), 413, "payload_too_large")
+		expectErr(t, p10Upload(t, w.importURL(), w.tok, sized(1<<20+1)), 413, "payload_too_large")
 		if c := p10Counts(t, w); c != "0 0 0" {
 			t.Fatalf("tickets sold held = %q", c)
 		}
@@ -163,7 +163,7 @@ func TestP10ImportLimits(t *testing.T) {
 	t.Run("1.1 MB", func(t *testing.T) {
 		w := p10NewWorld(t, base, 5)
 		big := p10Header + "a@example.com," + strings.Repeat("x", 1_100_000) + ",General\n"
-		p10ExpectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(big)), 413, "payload_too_large")
+		expectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(big)), 413, "payload_too_large")
 	})
 }
 
@@ -173,23 +173,23 @@ func TestP10ImportBadFiles(t *testing.T) {
 	w := p10NewWorld(t, base, 50)
 
 	t.Run("not multipart", func(t *testing.T) {
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "application/json", []byte(`{"file":"x"}`)), 400, "validation_error")
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "", nil), 400, "validation_error")
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "text/csv", []byte(p10Header)), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "application/json", []byte(`{"file":"x"}`)), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "", nil), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "text/csv", []byte(p10Header)), 400, "validation_error")
 	})
 	t.Run("multipart without boundary", func(t *testing.T) {
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data", []byte(p10Header)), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data", []byte(p10Header)), 400, "validation_error")
 	})
 	t.Run("malformed multipart", func(t *testing.T) {
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data; boundary=zzz", []byte("garbage\r\n")), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data; boundary=zzz", []byte("garbage\r\n")), 400, "validation_error")
 		trunc := []byte("--zzz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.csv\"\r\n\r\nemail,name,ticket_type\n")
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data; boundary=zzz", trunc), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data; boundary=zzz", trunc), 400, "validation_error")
 	})
 	t.Run("no file field", func(t *testing.T) {
 		body, ct := p10Multipart(t, "other", []byte(p10Header))
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, ct, body), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, ct, body), 400, "validation_error")
 		empty := []byte("--zzz--\r\n")
-		p10ExpectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data; boundary=zzz", empty), 400, "validation_error")
+		expectErr(t, p10Do(t, "POST", w.importURL(), w.tok, "multipart/form-data; boundary=zzz", empty), 400, "validation_error")
 	})
 	for name, content := range map[string]string{
 		"empty file":        "",
@@ -203,7 +203,7 @@ func TestP10ImportBadFiles(t *testing.T) {
 		"UTF-16 BOM header": "\xff\xfee\x00m\x00a\x00i\x00l\x00\n\x00",
 	} {
 		t.Run(name, func(t *testing.T) {
-			p10ExpectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(content)), 400, "validation_error")
+			expectErr(t, p10Upload(t, w.importURL(), w.tok, []byte(content)), 400, "validation_error")
 		})
 	}
 	if c := p10Counts(t, w); c != "0 0 0" {
@@ -249,23 +249,23 @@ func TestP10ImportAccess(t *testing.T) {
 	ok := []byte(p10Header + "a@example.com,Ann,General\n")
 	junk := []byte("not,the,header\n")
 
-	p10ExpectErr(t, p10Upload(t, w.importURL(), "", ok), 401, "unauthenticated")
-	p10ExpectErr(t, p10Upload(t, w.importURL(), "not-a-token", junk), 401, "unauthenticated")
+	expectErr(t, p10Upload(t, w.importURL(), "", ok), 401, "unauthenticated")
+	expectErr(t, p10Upload(t, w.importURL(), "not-a-token", junk), 401, "unauthenticated")
 	noOrg := base + "/api/orgs/org_nope/events/" + w.eventID + "/attendees/import"
-	p10ExpectErr(t, p10Upload(t, noOrg, "", ok), 401, "unauthenticated")
+	expectErr(t, p10Upload(t, noOrg, "", ok), 401, "unauthenticated")
 
-	_, stranger := p10Register(t, base, "Stranger")
-	p10ExpectErr(t, p10Upload(t, w.importURL(), stranger, ok), 404, "not_found")
-	p10ExpectErr(t, p10Upload(t, w.importURL(), stranger, junk), 404, "not_found")
-	p10ExpectErr(t, p10Do(t, "POST", w.importURL(), stranger, "application/json", []byte("{")), 404, "not_found")
+	_, _, stranger := newUser(t, base)
+	expectErr(t, p10Upload(t, w.importURL(), stranger, ok), 404, "not_found")
+	expectErr(t, p10Upload(t, w.importURL(), stranger, junk), 404, "not_found")
+	expectErr(t, p10Do(t, "POST", w.importURL(), stranger, "application/json", []byte("{")), 404, "not_found")
 
 	// The owner of another org can't reach this event through their own org.
 	other := p10NewWorld(t, base, 5)
 	cross := base + "/api/orgs/" + other.orgID + "/events/" + w.eventID + "/attendees/import"
-	p10ExpectErr(t, p10Upload(t, cross, other.tok, ok), 404, "not_found")
-	p10ExpectErr(t, p10Upload(t, cross, other.tok, junk), 404, "not_found")
+	expectErr(t, p10Upload(t, cross, other.tok, ok), 404, "not_found")
+	expectErr(t, p10Upload(t, cross, other.tok, junk), 404, "not_found")
 	for _, ev := range []string{"evt_doesnotexist", "BAD%20ID", strings.Repeat("e", 80)} {
-		p10ExpectErr(t, p10Upload(t, base+"/api/orgs/"+w.orgID+"/events/"+ev+"/attendees/import", w.tok, junk), 404, "not_found")
+		expectErr(t, p10Upload(t, base+"/api/orgs/"+w.orgID+"/events/"+ev+"/attendees/import", w.tok, junk), 404, "not_found")
 	}
 	if c := p10Counts(t, w); c != "0 0 0" {
 		t.Fatalf("refused requests created tickets: %q", c)
@@ -293,9 +293,9 @@ func TestP10ImportEventState(t *testing.T) {
 	ok := []byte(p10Header + "a@example.com,Ann,General\n")
 	url := func(ev string) string { return base + "/api/orgs/" + w.orgID + "/events/" + ev + "/attendees/import" }
 
-	p10ExpectErr(t, p10Upload(t, url(cancelled), w.tok, ok), 409, "event_cancelled")
-	p10ExpectErr(t, p10Upload(t, url(cancelled), w.tok, []byte(p10Header)), 409, "event_cancelled")
-	p10ExpectErr(t, p10Upload(t, url(cancelled), w.tok, []byte("wrong\n")), 400, "validation_error") // 400 before 409
+	expectErr(t, p10Upload(t, url(cancelled), w.tok, ok), 409, "event_cancelled")
+	expectErr(t, p10Upload(t, url(cancelled), w.tok, []byte(p10Header)), 409, "event_cancelled")
+	expectErr(t, p10Upload(t, url(cancelled), w.tok, []byte("wrong\n")), 400, "validation_error") // 400 before 409
 	if n := p10SQL(t, "SELECT count(*) FROM tickets WHERE event_id = '"+cancelled+"';"); n != "0" {
 		t.Fatalf("cancelled event got %s tickets", n)
 	}
