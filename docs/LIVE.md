@@ -147,7 +147,7 @@ Lock rules for B (Junior): seats change only under the ticket type lock orders a
 - **1:42, main at 7c21cef: the base spec and addendum A are both green on the hidden tests.** On main: 178 planned, 178 run, 169 passed, 0 failed, 9 skipped. On the fast instance: 50 run, 50 passed. The 9 skipped on main need short holds or a webhook receiver, and all of them ran and passed on the fast instance. All five audits are clean on that build too. Airy's team probes pass with nothing skipped (her report, 1:41).
 - **3:01, main at d85e212: the base spec and both addenda are green on the hidden tests.** On main: 247 planned, 235 passed, 0 failed, 12 skipped. On the fast instance (3 second holds, webhook receiver): 119 run, 119 passed. The 12 skipped on main need short holds or a receiver, and every one of them ran and passed on the fast instance. All five audits are clean on main (352 checks).
 - Jan's and Airy's probes: all four suites pass together on live main, none skipped (Jan 2:30, Airy 2:59 with the replay check).
-- A separate agent on Claude Fable at its highest effort read all three documents line by line against main (Junior ran it, 2:20 to 2:52). What it found is F2, F4 and F5 in the table below.
+- A separate agent on Claude Fable at its highest effort read all three documents line by line against main (Junior ran it, 2:20 to 3:07). What it found is F4, F5 and F6 in the table below.
 - **Now:** one fix left (F5, the ledger's speed after a long run), then the final cold run.
 - **Known limits, not fixed:** see `README.md`.
 
