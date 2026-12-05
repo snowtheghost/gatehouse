@@ -1,6 +1,6 @@
 # Security map
 
-Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 1:10 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 1:27 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
 
 Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
 
@@ -46,6 +46,7 @@ Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through
 
 | Event cancel | `internal/events/cancel_service.go`, `cancel`; `cancel_http.go` | Owner only through the org wrapper. One transaction, with locks in one fixed order: the event, then every order of it, then every ticket type (ascending id), and only then the refunds. Each query is scoped to the org and the event. Raced against imports, pays, order cancels, refunds, check-ins and new orders at 12:43: no server error, ledger net zero, every seat back |
 | Deadlocks never become a 500 | `internal/platform/db/db.go`, `InTx`, `InTxOnce` | Locks are taken in one fixed order everywhere. As a net under that, `InTx` runs a transaction again when Postgres aborts it with a deadlock (40P01) or a serialization failure (40001), three tries at most. Anything that sends over the network inside its transaction uses `InTxOnce`: today that is only the webhook sender, so one pass never sends twice |
+| Teams (addendum A): one rule for who covers and who leads | `internal/teams/domain.go`, `Scope`; `service.go`, `ScopeFor`, `lockForMembers`; `store_pg.go` | One per-request `Scope` answers "which events does this member cover, and which do they lead", and every other domain asks it; nothing computes coverage another way. Owners cover and lead everything, staff in no team cover everything and lead nothing, staff in teams cover the subtrees of their teams plus events with no team. Every team query carries the org id, and the foreign keys carry it too, so the database itself refuses a team of another org as a parent, a membership's team or an event's team. Creating and moving teams take a per-org tree lock, so two moves cannot make a cycle or pass the depth limit. Member changes lock the user's org membership row, so two leads cannot both remove someone's last two teams |
 
 ## Input and output
 
