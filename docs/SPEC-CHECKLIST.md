@@ -66,7 +66,7 @@ States (updated 12:19 PM by Wren, from runs against main): `green` means every c
 | P8 | `Idempotency-Key` required, 1 to 255 printable ASCII, per user, kept 24 h; same body replays the response; line order and splits don't matter; different body is `409 idempotency_conflict`; a failed request doesn't use the key; concurrent same key makes one order | 4 | 05, 09 | green, except the 24 h retention, which is not tested |
 | P9 | Cards: 4242... pays; 4000...0002 is `402 payment_declined` and stays pending; anything else `400 invalid_card` | 5 | 05 | green |
 | P10 | Paying a non-pending order is `409 invalid_order_state`; never charge or issue twice | 5 | 05, 09 | green |
-| P11 | Never store or log the full card number | 5 | review | part: no response carries the full number, only `card_last4` (audit 3, Airy); logs and the database not inspected by Wren, code read only |
+| P11 | Never store or log the full card number | 5 | review | green: no response carries the full number (audit 3, Airy); at 12:18 Wren searched the app logs and a full database dump of main (62 paid orders) and of the fast instance for both test card numbers: 0 matches |
 | P12 | Payment writes one `payment` ledger entry for the total and one ticket per unit | 5 | 05 | part: one ticket per unit checked; the ledger entry waits on the ledger route |
 | P13 | Expiry: past `expires_at` becomes `expired`, inventory released; pay or cancel after `expires_at` is `409 invalid_order_state` even if it still shows pending | 4, 5 | 05 (short hold) | green (fast instance, audit 3 and the expiry probes) |
 | P14 | Cancel a pending order releases at once; cancelling a non-pending order is `409 invalid_order_state` | 5 | 05 | green |

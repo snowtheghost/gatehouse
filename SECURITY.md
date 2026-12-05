@@ -1,6 +1,6 @@
 # Security map
 
-Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:05 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
+Where each control lives, so a reviewer can go straight to the code instead of inferring it. Written by Wren from reading the merged code, not from the briefs. State as of 12:19 PM on 5 December; it is updated as pieces land. `docs/THREATS.md` is the list every change is held against, and the `T` numbers below refer to it.
 
 Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through a query parameter, and any line that looks unsafe but is not carries a comment saying why.
 
@@ -33,7 +33,12 @@ Rule for the whole codebase (`CLAUDE.md`, rule 16): every SQL value goes through
 | Idempotency keys | `internal/platform/idem/idem.go`, `Begin`, `Save` | The key is claimed with a unique insert inside the caller's transaction; a different request under the same key is `409 idempotency_conflict`; a failed request rolls its key back |
 | Check-in happens once | `internal/checkin/store_pg.go`, `CheckIn` | One conditional update scoped to org, event and code, `WHERE status = 'valid'` |
 
-Orders, payments, refunds and event cancellation are not on main yet. Their rows are added here when they land.
+| Paying happens once | `internal/orders/store_pg.go`, `MarkPaid`; `internal/payments/pay.go` | One conditional update moves the order from pending to paid (`status = 'pending' AND expires_at > now()`, scoped to the buyer). Of any number of pays at once, one gets through; tickets, the ledger entry and the webhook row are written in the same transaction |
+| Pay and cancel are the buyer's only | `internal/payments/service.go`, `buyerOrder` | 404 unless the caller can see the order, 403 unless they bought it, both before the body is read |
+| Card numbers (T10) | `internal/payments/card.go`, `ParseCard` | The full number never leaves the request handler. Only the last four digits are stored, and a declined payment rolls back, so nothing of that card is kept. Checked at 12:18: no full card number in the app logs or in a full database dump after 62 paid orders |
+| Expired holds | `internal/orders/service.go`, `ExpireDue`; `store_pg.go`, `ClaimExpired` | A worker expires orders past `expires_at` one per transaction with `SKIP LOCKED`; pay and cancel refuse by `expires_at` itself, so a late pay cannot slip in before the worker runs |
+
+Refunds, the ledger route and event cancellation are not on main yet. Their rows are added here when they land.
 
 ## Input and output
 
