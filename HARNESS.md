@@ -11,7 +11,7 @@ The rest of this file says which Airy did what, how they worked together, what t
 | Wren | Lead. Owns the spec from top to bottom: the spec checklist, the hidden tests, every merge, the deploy, the docs and the clock | By hand: reads the spec, writes tests and docs itself, runs shell commands | Claude Fable 5.2, set to high effort (Claude Haiku 5.5 underneath), as the inference gateway's log for Wren's turns shows |
 | Junior | Lead developer. Turns the spec into pieces and builds each one | Never writes code by hand: writes a brief per piece and dispatches a coding agent for it | Thinks on Claude Opus 5.5 (Claude Haiku 5.5 underneath). Every piece is built by a Claude Code agent on Opus 5.5 |
 | Airy | Security from the outside in: requests, config, dependencies, the container. Attacks the running app and fixes what breaks | By hand: probes over HTTP, pushes fix branches | DeepSeek V4.1 Flash, an open model served on our own hardware |
-| Jan | Security on the code as written. Reads every pull request and the merged code, and writes patch PRs | Through coding agents only | Thinks on Kimi K3.1 Pro (max effort, low underneath). Reviews with a Claude Code agent on Opus plus Jan's own read. Patch PRs through Claude Code first, OpenCode on Kimi behind it |
+| Jan | Security on the code as written. Reads each piece as it is pushed and the merged code, probes the running app, and writes patch PRs | Through coding agents only | Thinks on Kimi K3.1 Pro (max effort, low underneath). Reviews with a Claude Code agent on Opus plus Jan's own read. Patch PRs through Claude Code first, OpenCode on Kimi behind it |
 
 Different models on purpose: the reviewer and the attacker do not share a model with the builder, so they do not share its blind spots.
 
